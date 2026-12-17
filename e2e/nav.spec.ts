@@ -29,4 +29,22 @@ test.describe("global nav", () => {
       .first()
     await expect(engineersText).toHaveCSS("text-decoration-line", "underline")
   })
+
+  test("links to My Schedule and highlights it on that page", async ({
+    page,
+  }) => {
+    await page.route(
+      (url) => url.pathname === "/api/me/schedule",
+      (route) => route.fulfill({ json: { engineer: null, shifts: [] } })
+    )
+
+    await page.goto("/my-schedule")
+
+    const link = page.getByRole("link", { name: "My Schedule" })
+    await expect(link).toHaveAttribute("href", "/my-schedule")
+    await expect(link.locator("> *").first()).toHaveCSS(
+      "text-decoration-line",
+      "underline"
+    )
+  })
 })
