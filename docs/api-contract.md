@@ -99,6 +99,29 @@ The `/schedule` handler loads the rotation, its ordered members, and overlapping
 overrides, then delegates to the pure logic module (`src/rotations/logic`) to
 compute `entries`.
 
+## My schedule — domain `rotations`
+
+| Method | Route | Query | Response |
+|---|---|---|---|
+| GET | `/api/me/schedule` | `start`, `end` (ISO dates) | `MyScheduleResponse` |
+
+Returns the signed-in engineer's shifts across every `scheduled` rotation, with
+overrides and swaps applied. The engineer is the one whose `email` matches the
+session email, ignoring case. A rotation is included when the engineer is a
+member or covers one of its overrides in the range. `turn` rotations are never
+included.
+
+`shifts` holds one `{ rotationId, rotationName, timezone, periodStart, periodEnd }`
+per period the engineer is effectively on call for, sorted by `periodStart`.
+`engineer` is `null`, with no shifts, when no engineer record matches the
+session email. When the match is inactive, `engineer` is returned with
+`active: false` and `shifts` is empty. A service token has no engineer record, so
+it always gets `engineer: null`. `start` and `end` follow the same validation
+as `/api/rotations/[id]/schedule`, and the range has no cap.
+
+A shift is a whole period. As on `/rotations/[id]`, an override applies to a
+period only if it covers the day the period starts.
+
 ## Overrides — domain `overrides`
 
 | Method | Route | Body | Response |

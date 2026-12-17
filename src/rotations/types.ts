@@ -112,6 +112,25 @@ export interface ScheduleResponse {
   entries: ScheduleEntry[]
 }
 
+/** One on-call period the signed-in engineer is effectively on call for. */
+export interface MyShift {
+  rotationId: string
+  rotationName: string
+  /** The rotation's timezone, which decides the calendar day the shift lands on. */
+  timezone: string
+  /** Start of the period (inclusive), ISO string. */
+  periodStart: string
+  /** End of the period (exclusive), ISO string. */
+  periodEnd: string
+}
+
+export interface MyScheduleResponse {
+  /** The engineer matching the session email, or null when none does. */
+  engineer: Engineer | null
+  /** Empty when `engineer` is null or inactive. Sorted by `periodStart`. */
+  shifts: MyShift[]
+}
+
 /** One on-call slot: who is effectively on call and for which period. */
 export interface OnCallSlot {
   engineer: Engineer | null

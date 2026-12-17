@@ -95,3 +95,32 @@ cadence as a caption (e.g. **Weekly rotation**, **Biweekly rotation**, or
 (shown as **"You are on call until …"** when you are the one on call). Full
 schedule details — the calendar and this table — live on the rotation's own
 `/rotations/[id]` page, not on the home page.
+
+## My schedule
+
+**My Schedule** in the nav (`/my-schedule`) shows your own shifts from every
+scheduled rotation on one calendar, so you don't have to open each rotation.
+It uses the same **2 weeks** and **Month** views as the rotation page, opening
+on the current month. It is read-only.
+
+- A bar is one on-call period you are effectively on call for, after overrides
+  and swaps. It shows the rotation's name in a color per rotation. Shifts from
+  different rotations on the same day stack in the day cell.
+- A shift lands on the day it starts in its own rotation's timezone.
+- Clicking a bar opens that rotation's `/rotations/[id]` page, where you can
+  swap or override.
+- A rotation appears if you are a member of it, or if you cover one of its
+  overrides in the visible range. Turn-based rotations have no periods, so they
+  never appear.
+- Orbit finds you by matching your sign-in email to an engineer's email, ignoring
+  case. With no match, or with a deactivated engineer, the page explains this and
+  links to **Engineers** instead of showing the calendar.
+
+A shift is a whole period, decided by who is on call on the day the period
+starts. An override that starts partway through a period does not change that
+period, which is also how the rotation page behaves. For example, if Grace
+covers Ada on Thursday and Friday only, Ada still owns the full week on both
+pages, and the shift does not appear for Grace.
+
+The page reads from `GET /api/me/schedule`, described in the
+[API contract](./api-contract.md).

@@ -34,6 +34,7 @@ const NavLink: React.FC<{ href: string; active: boolean; label: string }> = ({
 export const GlobalNav: React.FC<GlobalNavProps> = ({ user }) => {
   const router = useRouter()
 
+  const myScheduleActive = router.pathname.startsWith("/my-schedule")
   const rotationsActive =
     router.pathname === "/" || router.pathname.startsWith("/rotations")
   const engineersActive = router.pathname.startsWith("/engineers")
@@ -65,6 +66,11 @@ export const GlobalNav: React.FC<GlobalNavProps> = ({ user }) => {
         </Link>
         {user && (
           <>
+            <NavLink
+              href="/my-schedule"
+              active={myScheduleActive}
+              label="My Schedule"
+            />
             <NavLink href="/" active={rotationsActive} label="Rotations" />
             <NavLink
               href="/engineers"

@@ -2,6 +2,7 @@ import useSWR from "swr"
 import {
   Engineer,
   EventLogEntry,
+  MyScheduleResponse,
   Override,
   Rotation,
   RotationMember,
@@ -44,6 +45,17 @@ export const useSchedule = (id?: string, start?: string, end?: string) => {
       : null
 
   return useSWR<ScheduleResponse>(key, fetcher)
+}
+
+export const useMySchedule = (start?: string, end?: string) => {
+  const key =
+    start && end
+      ? `/api/me/schedule?start=${encodeURIComponent(
+          start
+        )}&end=${encodeURIComponent(end)}`
+      : null
+
+  return useSWR<MyScheduleResponse>(key, fetcher)
 }
 
 export const useEngineers = () => {
