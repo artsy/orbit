@@ -1,13 +1,16 @@
 import { Box, Text } from "@artsy/palette"
-import { TZDate } from "@date-fns/tz"
 import type { EventContentArg, EventInput } from "@fullcalendar/core"
-import dayGridPlugin from "@fullcalendar/daygrid"
 import FullCalendar from "@fullcalendar/react"
-import { format, parseISO } from "date-fns"
 import { FC, useMemo, useState } from "react"
 import { Engineer, ScheduleEntry } from "rotations/types"
 import { engineerColor } from "rotations/colors"
 import { useSchedule } from "utils/hooks/useApi"
+import {
+  CalendarStyles,
+  calendarOptions,
+  eventBarStyle,
+  zonedDate,
+} from "./calendarShared"
 
 // Fully custom event rendering (see events builder): the covering engineer is a
 // solid colored bar; an overridden period also gets a separate, muted
@@ -15,21 +18,12 @@ import { useSchedule } from "utils/hooks/useApi"
 // so overrides read separately from who is really on call.
 const renderEvent = (arg: EventContentArg) => {
   const { kind, color, label, clickable } = arg.event.extendedProps
-  const base: React.CSSProperties = {
-    borderRadius: 4,
-    padding: "0 4px",
-    fontSize: 11,
-    lineHeight: "16px",
-    overflow: "hidden",
-    textOverflow: "ellipsis",
-    whiteSpace: "nowrap",
-  }
 
   if (kind === "replaced") {
     return (
       <div
         style={{
-          ...base,
+          ...eventBarStyle,
           border: `1px dashed ${color}`,
           color,
           background: "transparent",
@@ -46,7 +40,7 @@ const renderEvent = (arg: EventContentArg) => {
     <div
       className={clickable ? "orbit-event-clickable" : undefined}
       style={{
-        ...base,
+        ...eventBarStyle,
         background: color,
         color: "#FFFFFF",
         cursor: clickable ? "pointer" : undefined,
@@ -67,10 +61,6 @@ interface RotationCalendarProps {
   /** Tapping the on-call bar of an overridden/swapped period requests actions. */
   onOverrideAction?: (entry: ScheduleEntry) => void
 }
-
-// Calendar date (YYYY-MM-DD) of an instant, in the rotation's timezone.
-const zonedDate = (iso: string, timezone: string) =>
-  format(new TZDate(parseISO(iso).getTime(), timezone), "yyyy-MM-dd")
 
 export const RotationCalendar: FC<RotationCalendarProps> = ({
   rotationId,
@@ -144,35 +134,14 @@ export const RotationCalendar: FC<RotationCalendarProps> = ({
 
   return (
     <Box>
-      <style>{`
-        .fc .fc-day-sat, .fc .fc-day-sun { background: rgba(0, 0, 0, 0.03); }
-        .fc .fc-day-today { background: rgba(0, 0, 0, 0.06) !important; box-shadow: inset 0 0 0 2px rgba(0, 0, 0, 0.25); }
-        .orbit-event-clickable { transition: filter 0.1s ease; }
-        .orbit-event-clickable:hover { filter: brightness(0.9); }
-      `}</style>
+      <CalendarStyles />
       {isLoading && (
         <Text variant="xs" color="mono60" mb={0.5}>
           Updating…
         </Text>
       )}
       <FullCalendar
-        plugins={[dayGridPlugin]}
-        initialView="dayGridMonth"
-        headerToolbar={{
-          left: "prev,next today",
-          center: "title",
-          right: "dayGridTwoWeek,dayGridMonth",
-        }}
-        views={{
-          dayGridTwoWeek: {
-            type: "dayGrid",
-            duration: { weeks: 2 },
-            buttonText: "2 weeks",
-          },
-          dayGridMonth: {
-            buttonText: "Month",
-          },
-        }}
+        {...calendarOptions}
         events={events}
         eventContent={renderEvent}
         eventOrder="start,sortKey"
@@ -187,9 +156,6 @@ export const RotationCalendar: FC<RotationCalendarProps> = ({
             }
           }
         }}
-        eventDisplay="block"
-        height="auto"
-        firstDay={1}
         datesSet={(arg) => setRange({ start: arg.startStr, end: arg.endStr })}
       />
     </Box>
