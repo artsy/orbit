@@ -6,6 +6,8 @@ export {
   getPeriodBounds,
   getScheduleForRange,
   isSwapGroupCurrent,
+  nextVersion,
+  versionInForce,
 } from "./schedule"
 export type { BuildSwapParams, BuildSwapResult } from "./schedule"
 export { upcomingShiftsFor } from "./shifts"

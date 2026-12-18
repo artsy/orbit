@@ -10,6 +10,11 @@ import {
 } from "utils/api/handler"
 import { serializeEngineer } from "utils/api/serialize"
 import { recordEvent } from "utils/api/events"
+import {
+  recordMembershipVersion,
+  recordMembershipVersionsForEngineer,
+  scheduledRotationsOf,
+} from "utils/api/membership"
 import { Engineer, UpdateEngineerBody } from "rotations/types"
 
 export default async function handler(
@@ -30,21 +35,27 @@ export default async function handler(
       const existing = await prisma.engineer.findUnique({ where: { id } })
       if (!existing) return sendError(res, 404, "Engineer not found")
 
-      const engineer = await prisma.engineer.update({
-        where: { id },
-        data: {
-          ...(body.name !== undefined ? { name: body.name } : {}),
-          ...(body.email !== undefined ? { email: body.email } : {}),
-          ...(body.slackUserId !== undefined
-            ? { slackUserId: body.slackUserId }
-            : {}),
-          ...(body.active !== undefined ? { active: body.active } : {}),
-        },
-      })
-      await recordEvent(prisma, {
-        action: "engineer.updated",
-        actorEmail: user.email as string,
-        summary: `Updated engineer ${engineer.name}`,
+      const engineer = await prisma.$transaction(async (tx) => {
+        const updated = await tx.engineer.update({
+          where: { id },
+          data: {
+            ...(body.name !== undefined ? { name: body.name } : {}),
+            ...(body.email !== undefined ? { email: body.email } : {}),
+            ...(body.slackUserId !== undefined
+              ? { slackUserId: body.slackUserId }
+              : {}),
+            ...(body.active !== undefined ? { active: body.active } : {}),
+          },
+        })
+        if (updated.active !== existing.active) {
+          await recordMembershipVersionsForEngineer(tx, id, new Date())
+        }
+        await recordEvent(tx, {
+          action: "engineer.updated",
+          actorEmail: user.email as string,
+          summary: `Updated engineer ${updated.name}`,
+        })
+        return updated
       })
       return res.status(200).json(serializeEngineer(engineer))
     }
@@ -53,17 +64,15 @@ export default async function handler(
       const existing = await prisma.engineer.findUnique({ where: { id } })
       if (!existing) return sendError(res, 404, "Engineer not found")
 
-      // Hard delete. Remove dependent rows first to avoid FK violations:
-      // overrides this engineer covers are dropped, the originalEngineer
-      // snapshot is nulled where it pointed at them, and their rotation and
-      // team memberships are removed.
+      // Hard delete. Memberships go with the engineer; overrides and swaps
+      // stay, since they keep the engineer's name and no longer reference the
+      // row.
       const engineer = await prisma.$transaction(async (tx) => {
-        await tx.override.deleteMany({ where: { replacementEngineerId: id } })
-        await tx.override.updateMany({
-          where: { originalEngineerId: id },
-          data: { originalEngineerId: null },
-        })
+        const rotations = await scheduledRotationsOf(tx, id)
         await tx.rotationMember.deleteMany({ where: { engineerId: id } })
+        for (const rotation of rotations) {
+          await recordMembershipVersion(tx, rotation, new Date())
+        }
         await tx.teamMember.deleteMany({ where: { engineerId: id } })
         const deleted = await tx.engineer.delete({ where: { id } })
 

@@ -1,6 +1,6 @@
 import { addDays, parseISO } from "date-fns"
 
-import { Override, Rotation, RotationMember } from "rotations/types"
+import { Override, Rotation, RotationMembershipVersion } from "rotations/types"
 
 import {
   applyOverrides,
@@ -10,6 +10,8 @@ import {
   getPeriodBounds,
   getScheduleForRange,
   isSwapGroupCurrent,
+  nextVersion,
+  versionInForce,
 } from "../schedule"
 import { upcomingShiftsFor } from "../shifts"
 
@@ -35,16 +37,20 @@ function makeRotation(overrides: Partial<Rotation> = {}): Rotation {
   }
 }
 
-function makeMember(
-  engineerId: string,
-  position: number,
-  overrides: Partial<RotationMember> = {}
-): RotationMember {
+function makeVersion(
+  engineerIds: string[],
+  overrides: Partial<RotationMembershipVersion> = {}
+): RotationMembershipVersion {
   return {
-    id: `member-${engineerId}-${position}`,
+    id: `version-${overrides.effectiveFrom ?? ANCHOR}`,
     rotationId: "rotation-1",
-    engineerId,
-    position,
+    effectiveFrom: ANCHOR,
+    indexOffset: 0,
+    entries: engineerIds.map((engineerId) => ({
+      engineerId,
+      name: engineerId,
+    })),
+    createdAt: ANCHOR,
     ...overrides,
   }
 }
@@ -56,7 +62,9 @@ function makeOverride(overrides: Partial<Override> = {}): Override {
     startDate: ANCHOR,
     endDate: ANCHOR,
     replacementEngineerId: "eng-replacement",
+    replacementEngineerName: "Replacement",
     originalEngineerId: null,
+    originalEngineerName: null,
     reason: null,
     createdByEmail: "someone@example.com",
     swapGroupId: null,
@@ -65,11 +73,7 @@ function makeOverride(overrides: Partial<Override> = {}): Override {
   }
 }
 
-const THREE_MEMBERS = [
-  makeMember("eng-a", 0),
-  makeMember("eng-b", 1),
-  makeMember("eng-c", 2),
-]
+const THREE_VERSIONS = [makeVersion(["eng-a", "eng-b", "eng-c"])]
 
 // ---------------------------------------------------------------------------
 // computeBaseAssignment
@@ -79,66 +83,66 @@ describe("computeBaseAssignment", () => {
   const rotation = makeRotation()
 
   it("assigns the first member at the anchor date", () => {
-    expect(computeBaseAssignment(rotation, THREE_MEMBERS, ANCHOR_DATE)).toBe(
+    expect(computeBaseAssignment(rotation, THREE_VERSIONS, ANCHOR_DATE)).toBe(
       "eng-a"
     )
   })
 
   it("cycles round-robin across subsequent periods", () => {
     expect(
-      computeBaseAssignment(rotation, THREE_MEMBERS, addDays(ANCHOR_DATE, 7))
+      computeBaseAssignment(rotation, THREE_VERSIONS, addDays(ANCHOR_DATE, 7))
     ).toBe("eng-b")
     expect(
-      computeBaseAssignment(rotation, THREE_MEMBERS, addDays(ANCHOR_DATE, 14))
+      computeBaseAssignment(rotation, THREE_VERSIONS, addDays(ANCHOR_DATE, 14))
     ).toBe("eng-c")
   })
 
   it("wraps back around to the first member after a full cycle", () => {
     expect(
-      computeBaseAssignment(rotation, THREE_MEMBERS, addDays(ANCHOR_DATE, 21))
+      computeBaseAssignment(rotation, THREE_VERSIONS, addDays(ANCHOR_DATE, 21))
     ).toBe("eng-a")
     expect(
-      computeBaseAssignment(rotation, THREE_MEMBERS, addDays(ANCHOR_DATE, 28))
+      computeBaseAssignment(rotation, THREE_VERSIONS, addDays(ANCHOR_DATE, 28))
     ).toBe("eng-b")
   })
 
   it("stays within a period (does not roll over mid-period)", () => {
     expect(
-      computeBaseAssignment(rotation, THREE_MEMBERS, addDays(ANCHOR_DATE, 6))
+      computeBaseAssignment(rotation, THREE_VERSIONS, addDays(ANCHOR_DATE, 6))
     ).toBe("eng-a")
     expect(
-      computeBaseAssignment(rotation, THREE_MEMBERS, addDays(ANCHOR_DATE, 13))
+      computeBaseAssignment(rotation, THREE_VERSIONS, addDays(ANCHOR_DATE, 13))
     ).toBe("eng-b")
   })
 
   it("handles dates before the anchor with a non-negative wrap", () => {
     // period -1 spans days [-7, -1] -> wrapped index 2 -> eng-c
     expect(
-      computeBaseAssignment(rotation, THREE_MEMBERS, addDays(ANCHOR_DATE, -1))
+      computeBaseAssignment(rotation, THREE_VERSIONS, addDays(ANCHOR_DATE, -1))
     ).toBe("eng-c")
     expect(
-      computeBaseAssignment(rotation, THREE_MEMBERS, addDays(ANCHOR_DATE, -7))
+      computeBaseAssignment(rotation, THREE_VERSIONS, addDays(ANCHOR_DATE, -7))
     ).toBe("eng-c")
     // period -2 spans days [-14, -8] -> wrapped index 1 -> eng-b
     expect(
-      computeBaseAssignment(rotation, THREE_MEMBERS, addDays(ANCHOR_DATE, -8))
+      computeBaseAssignment(rotation, THREE_VERSIONS, addDays(ANCHOR_DATE, -8))
     ).toBe("eng-b")
     // period -3 spans days [-21, -15] -> wrapped index 0 -> eng-a
     expect(
-      computeBaseAssignment(rotation, THREE_MEMBERS, addDays(ANCHOR_DATE, -21))
+      computeBaseAssignment(rotation, THREE_VERSIONS, addDays(ANCHOR_DATE, -21))
     ).toBe("eng-a")
   })
 
   it("always returns the sole engineer for a single-member rotation", () => {
-    const soloMembers = [makeMember("eng-solo", 0)]
-    expect(computeBaseAssignment(rotation, soloMembers, ANCHOR_DATE)).toBe(
+    const soloVersions = [makeVersion(["eng-solo"])]
+    expect(computeBaseAssignment(rotation, soloVersions, ANCHOR_DATE)).toBe(
       "eng-solo"
     )
     expect(
-      computeBaseAssignment(rotation, soloMembers, addDays(ANCHOR_DATE, 100))
+      computeBaseAssignment(rotation, soloVersions, addDays(ANCHOR_DATE, 100))
     ).toBe("eng-solo")
     expect(
-      computeBaseAssignment(rotation, soloMembers, addDays(ANCHOR_DATE, -100))
+      computeBaseAssignment(rotation, soloVersions, addDays(ANCHOR_DATE, -100))
     ).toBe("eng-solo")
   })
 
@@ -146,21 +150,12 @@ describe("computeBaseAssignment", () => {
     expect(computeBaseAssignment(rotation, [], ANCHOR_DATE)).toBeNull()
   })
 
-  it("sorts members by position rather than relying on array order", () => {
-    const shuffled = [
-      makeMember("eng-c", 2),
-      makeMember("eng-a", 0),
-      makeMember("eng-b", 1),
-    ]
-    expect(computeBaseAssignment(rotation, shuffled, ANCHOR_DATE)).toBe("eng-a")
-  })
-
   it("clamps pathological cadence (< 1) to a single day", () => {
     const brokenRotation = makeRotation({ cadenceDays: 0 })
     expect(
       computeBaseAssignment(
         brokenRotation,
-        THREE_MEMBERS,
+        THREE_VERSIONS,
         addDays(ANCHOR_DATE, 1)
       )
     ).toBe("eng-b")
@@ -287,7 +282,7 @@ describe("getScheduleForRange", () => {
   it("produces one entry per period across the range, with correct bounds", () => {
     const entries = getScheduleForRange(
       rotation,
-      THREE_MEMBERS,
+      THREE_VERSIONS,
       [],
       ANCHOR_DATE,
       addDays(ANCHOR_DATE, 20)
@@ -322,7 +317,7 @@ describe("getScheduleForRange", () => {
 
     const entries = getScheduleForRange(
       rotation,
-      THREE_MEMBERS,
+      THREE_VERSIONS,
       [override],
       ANCHOR_DATE,
       addDays(ANCHOR_DATE, 20)
@@ -354,7 +349,7 @@ describe("getScheduleForRange", () => {
   it("handles a single-day range within one period", () => {
     const entries = getScheduleForRange(
       rotation,
-      THREE_MEMBERS,
+      THREE_VERSIONS,
       [],
       addDays(ANCHOR_DATE, 2),
       addDays(ANCHOR_DATE, 2)
@@ -374,7 +369,7 @@ describe("effectiveAssignmentForDate", () => {
   it("matches the base assignment when there are no overrides", () => {
     const entry = effectiveAssignmentForDate(
       rotation,
-      THREE_MEMBERS,
+      THREE_VERSIONS,
       [],
       addDays(ANCHOR_DATE, 7)
     )
@@ -393,7 +388,7 @@ describe("effectiveAssignmentForDate", () => {
     })
     const entry = effectiveAssignmentForDate(
       rotation,
-      THREE_MEMBERS,
+      THREE_VERSIONS,
       [override],
       ANCHOR_DATE
     )
@@ -416,7 +411,7 @@ describe("buildSwap", () => {
 
     const result = buildSwap({
       rotation,
-      members: THREE_MEMBERS,
+      versions: THREE_VERSIONS,
       overrides: [],
       engineerAId: "eng-a",
       engineerBId: "eng-b",
@@ -445,7 +440,7 @@ describe("buildSwap", () => {
   it("shares the same swapGroupId across both overrides", () => {
     const result = buildSwap({
       rotation,
-      members: THREE_MEMBERS,
+      versions: THREE_VERSIONS,
       overrides: [],
       engineerAId: "eng-a",
       engineerBId: "eng-c",
@@ -463,7 +458,7 @@ describe("buildSwap", () => {
   it("rejects a swap where both dates fall in the same period", () => {
     const result = buildSwap({
       rotation,
-      members: THREE_MEMBERS,
+      versions: THREE_VERSIONS,
       overrides: [],
       engineerAId: "eng-a",
       engineerBId: "eng-a",
@@ -477,7 +472,7 @@ describe("buildSwap", () => {
   it("rejects a swap between an engineer and themselves", () => {
     const result = buildSwap({
       rotation,
-      members: THREE_MEMBERS,
+      versions: THREE_VERSIONS,
       overrides: [],
       engineerAId: "eng-a",
       engineerBId: "eng-a",
@@ -493,7 +488,7 @@ describe("buildSwap", () => {
     // eng-a is simply not on call for period 1.
     const result = buildSwap({
       rotation,
-      members: THREE_MEMBERS,
+      versions: THREE_VERSIONS,
       overrides: [],
       engineerAId: "eng-a",
       engineerBId: "eng-b",
@@ -517,7 +512,7 @@ describe("chained swaps (regression)", () => {
   // Swap 1: eng-a's period-0 shift <-> eng-c's period-2 shift.
   const swap1Result = buildSwap({
     rotation,
-    members: THREE_MEMBERS,
+    versions: THREE_VERSIONS,
     overrides: [],
     engineerAId: "eng-a",
     engineerBId: "eng-c",
@@ -533,7 +528,7 @@ describe("chained swaps (regression)", () => {
   function effectiveSequence(overrides: Override[]) {
     return getScheduleForRange(
       rotation,
-      THREE_MEMBERS,
+      THREE_VERSIONS,
       overrides,
       ANCHOR_DATE,
       addDays(ANCHOR_DATE, 20)
@@ -556,14 +551,14 @@ describe("chained swaps (regression)", () => {
     // period 2, eng-c disappears). The fix rejects it outright.
     const buggyEngineerA = computeBaseAssignment(
       rotation,
-      THREE_MEMBERS,
+      THREE_VERSIONS,
       ANCHOR_DATE
     )
     expect(buggyEngineerA).toBe("eng-a") // the wrong answer the old UI used
 
     const swap2 = buildSwap({
       rotation,
-      members: THREE_MEMBERS,
+      versions: THREE_VERSIONS,
       overrides: swap1Overrides,
       engineerAId: buggyEngineerA as string,
       engineerBId: "eng-b",
@@ -578,7 +573,7 @@ describe("chained swaps (regression)", () => {
   it("FIX: deriving the swap participant from the effective schedule succeeds and stays correct", () => {
     const entriesAfterSwap1 = getScheduleForRange(
       rotation,
-      THREE_MEMBERS,
+      THREE_VERSIONS,
       swap1Overrides,
       ANCHOR_DATE,
       addDays(ANCHOR_DATE, 20)
@@ -593,7 +588,7 @@ describe("chained swaps (regression)", () => {
 
     const swap2Result = buildSwap({
       rotation,
-      members: THREE_MEMBERS,
+      versions: THREE_VERSIONS,
       overrides: swap1Overrides,
       engineerAId: "eng-c",
       engineerBId: "eng-b",
@@ -615,7 +610,7 @@ describe("chained swaps (regression)", () => {
     // engineer — it's always a rearrangement of the base assignment.
     const entries = getScheduleForRange(
       rotation,
-      THREE_MEMBERS,
+      THREE_VERSIONS,
       combined,
       ANCHOR_DATE,
       addDays(ANCHOR_DATE, 20)
@@ -637,7 +632,7 @@ describe("chained swaps (regression)", () => {
   describe("isSwapGroupCurrent (gates Modify/Delete)", () => {
     const swap2Result = buildSwap({
       rotation,
-      members: THREE_MEMBERS,
+      versions: THREE_VERSIONS,
       overrides: swap1Overrides,
       engineerAId: "eng-c",
       engineerBId: "eng-b",
@@ -662,13 +657,13 @@ describe("chained swaps (regression)", () => {
       )
       const entryP0 = effectiveAssignmentForDate(
         rotation,
-        THREE_MEMBERS,
+        THREE_VERSIONS,
         baseline,
         ANCHOR_DATE
       )
       const entryP1 = effectiveAssignmentForDate(
         rotation,
-        THREE_MEMBERS,
+        THREE_VERSIONS,
         baseline,
         addDays(ANCHOR_DATE, 7)
       )
@@ -677,7 +672,7 @@ describe("chained swaps (regression)", () => {
 
       const revalidated = buildSwap({
         rotation,
-        members: THREE_MEMBERS,
+        versions: THREE_VERSIONS,
         overrides: baseline,
         engineerAId: entryP0.effectiveEngineerId as string,
         engineerBId: entryP1.effectiveEngineerId as string,
@@ -702,7 +697,7 @@ describe("chained swaps (regression)", () => {
       )
       const entries = getScheduleForRange(
         rotation,
-        THREE_MEMBERS,
+        THREE_VERSIONS,
         baseline,
         ANCHOR_DATE,
         addDays(ANCHOR_DATE, 20)
@@ -723,16 +718,16 @@ describe("chained swaps (regression)", () => {
 describe("cadence and start-hour handling", () => {
   it("advances every 14 days for a biweekly cadence", () => {
     const rotation = makeRotation({ cadenceDays: 14 })
-    expect(computeBaseAssignment(rotation, THREE_MEMBERS, ANCHOR_DATE)).toBe(
+    expect(computeBaseAssignment(rotation, THREE_VERSIONS, ANCHOR_DATE)).toBe(
       "eng-a"
     )
     // day 13 is still period 0
     expect(
-      computeBaseAssignment(rotation, THREE_MEMBERS, addDays(ANCHOR_DATE, 13))
+      computeBaseAssignment(rotation, THREE_VERSIONS, addDays(ANCHOR_DATE, 13))
     ).toBe("eng-a")
     // day 14 rolls into period 1
     expect(
-      computeBaseAssignment(rotation, THREE_MEMBERS, addDays(ANCHOR_DATE, 14))
+      computeBaseAssignment(rotation, THREE_VERSIONS, addDays(ANCHOR_DATE, 14))
     ).toBe("eng-b")
   })
 
@@ -744,7 +739,7 @@ describe("cadence and start-hour handling", () => {
     expect(
       computeBaseAssignment(
         rotation,
-        THREE_MEMBERS,
+        THREE_VERSIONS,
         new Date("2026-01-12T09:59:00.000Z")
       )
     ).toBe("eng-a")
@@ -752,7 +747,7 @@ describe("cadence and start-hour handling", () => {
     expect(
       computeBaseAssignment(
         rotation,
-        THREE_MEMBERS,
+        THREE_VERSIONS,
         new Date("2026-01-12T10:00:00.000Z")
       )
     ).toBe("eng-b")
@@ -770,42 +765,54 @@ describe("cadence and start-hour handling", () => {
 })
 
 // ---------------------------------------------------------------------------
-// inactive engineers
+// membership history
 // ---------------------------------------------------------------------------
 
-describe("inactive engineers", () => {
-  const withEngineer = (
-    engineerId: string,
-    position: number,
-    active: boolean
-  ) =>
-    makeMember(engineerId, position, {
-      engineer: {
-        id: engineerId,
-        name: engineerId,
-        email: `${engineerId}@example.com`,
-        slackUserId: null,
-        active,
-        createdAt: "2026-01-01T00:00:00.000Z",
-      },
+describe("membership history", () => {
+  const rotation = makeRotation()
+  const weeks = (n: number) => addDays(ANCHOR_DATE, n * 7)
+  const baseIds = (versions: RotationMembershipVersion[]) =>
+    [0, 1, 2, 3, 4].map((n) =>
+      computeBaseAssignment(rotation, versions, weeks(n))
+    )
+
+  it("leaves periods before a new version unchanged", () => {
+    const added = makeVersion(["eng-a", "eng-b", "eng-c", "eng-d"], {
+      effectiveFrom: weeks(2).toISOString(),
     })
 
-  it("skips deactivated engineers in the round-robin", () => {
-    const members = [
-      withEngineer("eng-a", 0, true),
-      withEngineer("eng-b", 1, false), // deactivated
-      withEngineer("eng-c", 2, true),
-    ]
-    const rotation = makeRotation()
+    const before = baseIds(THREE_VERSIONS)
+    const after = baseIds([...THREE_VERSIONS, added])
 
-    // With eng-b removed, the rotation cycles eng-a, eng-c, eng-a, ...
-    expect(computeBaseAssignment(rotation, members, ANCHOR_DATE)).toBe("eng-a")
-    expect(
-      computeBaseAssignment(rotation, members, addDays(ANCHOR_DATE, 7))
-    ).toBe("eng-c")
-    expect(
-      computeBaseAssignment(rotation, members, addDays(ANCHOR_DATE, 14))
-    ).toBe("eng-a")
+    expect(before).toEqual(["eng-a", "eng-b", "eng-c", "eng-a", "eng-b"])
+    expect(after.slice(0, 2)).toEqual(before.slice(0, 2))
+    expect(after.slice(2)).toEqual(["eng-c", "eng-d", "eng-a"])
+  })
+
+  it("applies the version's index offset", () => {
+    const reordered = makeVersion(["eng-d", "eng-a", "eng-b", "eng-c"], {
+      effectiveFrom: weeks(2).toISOString(),
+      indexOffset: 1,
+    })
+
+    expect(baseIds([...THREE_VERSIONS, reordered]).slice(2)).toEqual([
+      "eng-c",
+      "eng-d",
+      "eng-a",
+    ])
+  })
+
+  it("starts a version at the first period that begins on or after it", () => {
+    const later = makeVersion(["eng-x"], {
+      effectiveFrom: addDays(weeks(2), 1).toISOString(),
+    })
+
+    // Period 2 began a day before the version, so it keeps the old list.
+    expect(baseIds([...THREE_VERSIONS, later]).slice(2)).toEqual([
+      "eng-c",
+      "eng-x",
+      "eng-x",
+    ])
   })
 })
 
@@ -846,5 +853,131 @@ describe("timezone correctness", () => {
     expect(localStart.getHours()).toBe(9)
     // And it is the 2026-03-08 handoff.
     expect(localStart.getDate()).toBe(8)
+  })
+})
+
+// ---------------------------------------------------------------------------
+// Membership versions
+// ---------------------------------------------------------------------------
+
+describe("versionInForce", () => {
+  const first = makeVersion(["eng-a"])
+  const second = makeVersion(["eng-b"], {
+    effectiveFrom: "2026-02-02T00:00:00.000Z",
+  })
+
+  it("returns null without versions", () => {
+    expect(versionInForce([], ANCHOR_DATE)).toBeNull()
+  })
+
+  it("picks the latest version effective by the date", () => {
+    expect(
+      versionInForce([second, first], new Date("2026-02-01T00:00:00Z"))
+    ).toBe(first)
+    expect(
+      versionInForce([second, first], new Date("2026-02-02T00:00:00Z"))
+    ).toBe(second)
+  })
+
+  it("uses the first version for dates before it", () => {
+    expect(versionInForce([first, second], addDays(ANCHOR_DATE, -30))).toBe(
+      first
+    )
+  })
+})
+
+describe("nextVersion", () => {
+  const rotation = makeRotation()
+  // Period 1 (Jan 12 to Jan 19). Under [a, b, c], period 2 belongs to eng-c.
+  const now = new Date("2026-01-14T12:00:00Z")
+  const boundary = "2026-01-19T00:00:00.000Z"
+  const current = makeVersion(["eng-a", "eng-b", "eng-c"])
+
+  it("applies the first list from the anchor when nobody was listed before", () => {
+    const params = { rotation, engineerIds: ["eng-a"], now }
+    expect(nextVersion({ ...params, versions: [] })).toEqual({
+      effectiveFrom: ANCHOR,
+      indexOffset: 0,
+    })
+    expect(nextVersion({ ...params, versions: [makeVersion([])] })).toEqual({
+      effectiveFrom: ANCHOR,
+      indexOffset: 0,
+    })
+  })
+
+  it("starts at the end of the current period", () => {
+    const { effectiveFrom } = nextVersion({
+      rotation,
+      versions: [current],
+      engineerIds: ["eng-a", "eng-b", "eng-c", "eng-d"],
+      now,
+    })
+    expect(effectiveFrom).toBe(boundary)
+  })
+
+  it("keeps the engineer who was next up next", () => {
+    // [d, a, b, c]: eng-c sits at index 3, period 2 needs it there.
+    expect(
+      nextVersion({
+        rotation,
+        versions: [current],
+        engineerIds: ["eng-d", "eng-a", "eng-b", "eng-c"],
+        now,
+      }).indexOffset
+    ).toBe(1)
+  })
+
+  it("keeps the next-up engineer when the list is reordered", () => {
+    // Period 2 must still be eng-c, now at index 1: (2 + indexOffset) % 3 = 1.
+    expect(
+      nextVersion({
+        rotation,
+        versions: [current],
+        engineerIds: ["eng-a", "eng-c", "eng-b"],
+        now,
+      }).indexOffset
+    ).toBe(2)
+  })
+
+  it("hands the turn to the nearest later engineer when the next-up one leaves", () => {
+    // eng-c leaves; the old order continues with eng-a, now at index 0.
+    expect(
+      nextVersion({
+        rotation,
+        versions: [current],
+        engineerIds: ["eng-a", "eng-b"],
+        now,
+      }).indexOffset
+    ).toBe(0)
+    // eng-c leaves from [a, b, c]; eng-a is at index 1 in [b, a].
+    expect(
+      nextVersion({
+        rotation,
+        versions: [current],
+        engineerIds: ["eng-b", "eng-a"],
+        now,
+      }).indexOffset
+    ).toBe(1)
+  })
+
+  it("ignores a version already queued for the same boundary", () => {
+    const queued = makeVersion(["eng-x", "eng-y"], {
+      effectiveFrom: boundary,
+      indexOffset: 1,
+    })
+    const params = {
+      rotation,
+      engineerIds: ["eng-d", "eng-a", "eng-b", "eng-c"],
+      now,
+    }
+    expect(nextVersion({ ...params, versions: [current, queued] })).toEqual(
+      nextVersion({ ...params, versions: [current] })
+    )
+  })
+
+  it("uses index offset 0 when everyone is removed", () => {
+    expect(
+      nextVersion({ rotation, versions: [current], engineerIds: [], now })
+    ).toEqual({ effectiveFrom: boundary, indexOffset: 0 })
   })
 })

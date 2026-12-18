@@ -62,19 +62,24 @@ Only the fields you send are changed — omit a field to leave it as-is.
 ### Deactivate vs. delete
 
 Unchecking **Active** is usually the better choice over deleting: an inactive
-engineer is **skipped when computing the schedule** for any rotation they're a
-member of, but their record, history, and past event log entries are kept.
-Deleting is **permanent** — see below.
+engineer is **skipped in the schedule** of every scheduled rotation they're a
+member of, from the next period on (see
+[Changes take effect next period](#changes-take-effect-next-period)). Their
+record, history, and past event log entries are kept. Deleting is
+**permanent** — see below.
 
 ## Delete an engineer
 
-Deleting an engineer **permanently removes** them. Their rotation memberships
-are removed, any overrides where they were the replacement are deleted, and the
-`originalEngineer` snapshot on other overrides is cleared — so no dangling
-references remain.
+Deleting an engineer **permanently removes** them and their team and rotation
+memberships. Overrides and swaps they were part of stay in place, and keep
+showing the name they had (an override stores the names of its engineers).
 
 **In the UI:** on **`/engineers`**, click **Delete** next to the person (you'll
-be asked to confirm).
+be asked to confirm; the dialog says they leave their current rotations).
+
+Past weeks and the overrides they covered show them as **Deleted engineer
+(their name)**. From the next period on, they're no longer in the rotation's
+order, as for any removal.
 
 **Via the API:**
 
@@ -139,6 +144,26 @@ curl -X PUT http://localhost:3000/api/rotations/<rotationId>/members \
 
 The order of `engineerIds` **is** the on-call order. Reordering the array
 reorders the rotation.
+
+### Changes take effect next period
+
+On a scheduled rotation, a change to the on-call order (adding, removing,
+reordering) or to an engineer's **Active** state applies from the **end of the
+period in progress**. The period in progress and every past period keep the
+engineers they had. Each change adds a membership version (`RotationMembership`)
+instead of editing the old one, so the on-call order for any past date stays
+recoverable.
+
+The engineer who was next up stays next up. Adding someone at the end of a list
+of A, B, C with B on call puts C next, then D, then A. If you remove the engineer
+who was next up, the next engineer after them in the old order takes the slot.
+
+The very first list on a new rotation applies from its anchor date, since there
+is nothing earlier to keep. A change made before a rotation's anchor date
+applies from the end of the period in progress and replaces that first list, so
+the rotation starts with the latest order. Rotations created before membership versions existed
+start with one version made from their list at the time of the upgrade, so
+earlier edits are not reflected in their past weeks.
 
 On a turn-based rotation, editing the member list keeps whoever is next up: if
 that engineer is still in the list they stay next, and if you removed them the

@@ -6,7 +6,10 @@ jest.mock("lib/db", () => ({
     rotation: {
       findUnique: jest.fn(),
     },
-    rotationMember: {
+    rotationMembership: {
+      findMany: jest.fn(),
+    },
+    engineer: {
       findMany: jest.fn(),
     },
     override: {
@@ -25,7 +28,8 @@ import handler from "../[id]/on-call.page"
 
 const mockGetSessionUser = getSessionUser as jest.Mock
 const mockRotationFindUnique = prisma.rotation.findUnique as jest.Mock
-const mockMemberFindMany = prisma.rotationMember.findMany as jest.Mock
+const mockVersionFindMany = prisma.rotationMembership.findMany as jest.Mock
+const mockEngineerFindMany = prisma.engineer.findMany as jest.Mock
 const mockOverrideFindMany = prisma.override.findMany as jest.Mock
 
 const TEAM_USER = {
@@ -55,12 +59,13 @@ const ENGINEER_A = {
   createdAt: new Date("2020-01-01T00:00:00.000Z"),
 }
 
-const MEMBER = {
-  id: "member-1",
+const VERSION = {
+  id: "version-1",
   rotationId: "rotation-1",
-  engineerId: "eng-a",
-  position: 0,
-  engineer: ENGINEER_A,
+  effectiveFrom: new Date("2020-01-06T00:00:00.000Z"),
+  indexOffset: 0,
+  entries: [{ engineerId: "eng-a", name: "Engineer A" }],
+  createdAt: new Date("2020-01-01T00:00:00.000Z"),
 }
 
 const buildReq = () =>
@@ -102,7 +107,8 @@ describe("/api/rotations/[id]/on-call", () => {
   it("returns the current and next on-call engineer", async () => {
     mockGetSessionUser.mockResolvedValue(TEAM_USER)
     mockRotationFindUnique.mockResolvedValue(ROTATION)
-    mockMemberFindMany.mockResolvedValue([MEMBER])
+    mockVersionFindMany.mockResolvedValue([VERSION])
+    mockEngineerFindMany.mockResolvedValue([ENGINEER_A])
     mockOverrideFindMany.mockResolvedValue([])
 
     const { req, res } = buildReq()
@@ -119,6 +125,57 @@ describe("/api/rotations/[id]/on-call", () => {
     expect(data.next.engineer.id).toBe("eng-a")
   })
 
+  it("names a deleted engineer from the version they were listed in", async () => {
+    mockGetSessionUser.mockResolvedValue(TEAM_USER)
+    mockRotationFindUnique.mockResolvedValue(ROTATION)
+    mockVersionFindMany.mockResolvedValue([VERSION])
+    mockEngineerFindMany.mockResolvedValue([])
+    mockOverrideFindMany.mockResolvedValue([])
+
+    const { req, res } = buildReq()
+    await handler(req, res)
+
+    const data = res._getJSONData() as any
+    expect(data.current.engineer).toMatchObject({
+      id: "eng-a",
+      name: "Deleted engineer (Engineer A)",
+      slackUserId: null,
+      active: false,
+    })
+  })
+
+  it("names a deleted override replacement from the override", async () => {
+    mockGetSessionUser.mockResolvedValue(TEAM_USER)
+    mockRotationFindUnique.mockResolvedValue(ROTATION)
+    mockVersionFindMany.mockResolvedValue([VERSION])
+    mockEngineerFindMany.mockResolvedValue([ENGINEER_A])
+    mockOverrideFindMany.mockResolvedValue([
+      {
+        id: "override-1",
+        rotationId: "rotation-1",
+        startDate: new Date("2020-01-01T00:00:00.000Z"),
+        endDate: new Date("2100-01-01T00:00:00.000Z"),
+        replacementEngineerId: "eng-b",
+        replacementEngineerName: "Engineer B",
+        originalEngineerId: "eng-a",
+        originalEngineerName: "Engineer A",
+        reason: null,
+        createdByEmail: "ada@artsy.net",
+        swapGroupId: null,
+        createdAt: new Date("2020-01-01T00:00:00.000Z"),
+      },
+    ])
+
+    const { req, res } = buildReq()
+    await handler(req, res)
+
+    const data = res._getJSONData() as any
+    expect(data.current.engineer).toMatchObject({
+      id: "eng-b",
+      name: "Deleted engineer (Engineer B)",
+    })
+  })
+
   it("returns 400 for a turn rotation", async () => {
     mockGetSessionUser.mockResolvedValue(TEAM_USER)
     mockRotationFindUnique.mockResolvedValue({ ...ROTATION, kind: "turn" })
@@ -130,6 +187,6 @@ describe("/api/rotations/[id]/on-call", () => {
     expect((res._getJSONData() as any).error).toBe(
       "turn-based rotation has no schedule"
     )
-    expect(mockMemberFindMany).not.toHaveBeenCalled()
+    expect(mockVersionFindMany).not.toHaveBeenCalled()
   })
 })

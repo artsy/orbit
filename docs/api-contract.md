@@ -22,11 +22,11 @@ on missing resource `404 { error }`.
 | GET | `/api/engineers` | — | `Engineer[]` |
 | POST | `/api/engineers` | `CreateEngineerBody` | `Engineer` (201) |
 | PATCH | `/api/engineers/[id]` | `UpdateEngineerBody` | `Engineer` |
-| DELETE | `/api/engineers/[id]` | — | `Engineer` (hard-deletes; also removes their memberships and covering overrides) |
+| DELETE | `/api/engineers/[id]` | — | `Engineer` (hard-deletes; removes their team and rotation memberships, but keeps the overrides and swaps they were part of). Past schedules keep showing them as a deleted engineer. |
 
 An `Engineer` has an optional `slackUserId` (the Slack user ID, for bot
 `@mentions` — stable across handle changes) and an `active` flag (inactive
-engineers are skipped when computing a rotation's schedule); `CreateEngineerBody`
+engineers drop out of a scheduled rotation's schedule from the next period); `CreateEngineerBody`
 / `UpdateEngineerBody` accept both. `PATCH` applies a partial update — only the
 fields present in the body change.
 
@@ -46,7 +46,10 @@ fields present in the body change.
 and next** (overrides/swaps applied), so callers don't have to fetch the full
 schedule and do the date math. `OnCallResponse` is
 `{ current: OnCallSlot | null, next: OnCallSlot | null }`, where `OnCallSlot` is
-`{ engineer: Engineer | null, periodStart, periodEnd }` (ISO dates).
+`{ engineer: Engineer | null, periodStart, periodEnd }` (ISO dates). If the
+engineer holding a slot has been deleted, `engineer` keeps their id with the
+name `Deleted engineer (<name>)`, an empty `email`, a null `slackUserId` and
+`active: false`.
 
 `POST /api/rotations/[id]/claim` hands the next turn of a `turn` rotation to the
 next active member in order and advances `nextPosition`. It needs the `claim`
@@ -84,7 +87,7 @@ notes on the rotation's purpose. Both `CreateRotationBody` and
 | Method | Route | Body | Response |
 |---|---|---|---|
 | GET | `/api/rotations/[id]/members` | — | `RotationMember[]` (ordered by `position`, `engineer` populated) |
-| PUT | `/api/rotations/[id]/members` | `SetMembersBody` | `RotationMember[]` (replaces full ordered membership) |
+| PUT | `/api/rotations/[id]/members` | `SetMembersBody` | `RotationMember[]` (replaces full ordered membership; on a scheduled rotation it also adds a membership version that applies from the next period) |
 
 On a `turn` rotation, `PUT` locks the rotation row and moves `nextPosition` so
 the engineer who was next up keeps the turn (or the nearest later member does).
@@ -95,9 +98,11 @@ the engineer who was next up keeps the turn (or the nearest later member does).
 |---|---|---|---|
 | GET | `/api/rotations/[id]/schedule` | `start`, `end` (ISO dates) | `ScheduleResponse` |
 
-The `/schedule` handler loads the rotation, its ordered members, and overlapping
-overrides, then delegates to the pure logic module (`src/rotations/logic`) to
-compute `entries`.
+The `/schedule` handler loads the rotation, its membership versions, and
+overlapping overrides, then delegates to the pure logic module
+(`src/rotations/logic`) to compute `entries`. `ScheduleResponse` returns the
+`rotation`, every `RotationMembershipVersion` as `versions` (so clients can
+recompute the base schedule), and `entries`.
 
 ## Overrides — domain `overrides`
 
@@ -110,6 +115,12 @@ compute `entries`.
 
 `UpdateOverrideBody` accepts any of `startDate`, `endDate`,
 `replacementEngineerId`, `reason` — only the provided fields change.
+
+An `Override` carries `replacementEngineerName` and `originalEngineerName`, the
+names its engineers had when it was made (or when the replacement last changed).
+The engineer ids are not foreign keys, so an override outlives its engineers.
+`POST` and `PATCH` return `400` when `replacementEngineerId` is not an existing
+engineer, and a swap returns `400` when either engineer does not exist.
 
 ## Swaps — domain `overrides`
 

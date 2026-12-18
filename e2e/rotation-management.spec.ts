@@ -44,10 +44,28 @@ const memberFor = (engineerId: string, position: number) => ({
   engineer: engineersById[engineerId],
 })
 
+// The schedule API returns versions, not members: one version listing the
+// current members covers every test here.
+const versionsFor = (members: ReturnType<typeof memberFor>[]) => [
+  {
+    id: "v-1",
+    rotationId: "rot-1",
+    effectiveFrom: rotation.anchorDate,
+    indexOffset: 0,
+    entries: members.map((m) => ({
+      engineerId: m.engineerId,
+      name: m.engineer.name,
+    })),
+    createdAt: rotation.createdAt,
+  },
+]
+
 async function mockRotationPage(
   page: Page,
   init: {
     members?: any[]
+    // Replaces the version derived from `members`, for history tests.
+    versions?: any[]
     overrides?: any[]
     entries?: any[]
     teams?: any[]
@@ -55,6 +73,7 @@ async function mockRotationPage(
 ) {
   const state = {
     members: init.members ?? [],
+    versions: init.versions,
     overrides: init.overrides ?? [],
     entries: init.entries ?? [],
   }
@@ -62,7 +81,13 @@ async function mockRotationPage(
   await page.route("**/api/rotations/rot-1", (r) => r.fulfill({ json: rotation }))
   await page.route("**/api/engineers", (r) => r.fulfill({ json: engineers }))
   await page.route("**/api/rotations/rot-1/schedule**", (r) =>
-    r.fulfill({ json: { rotation, members: state.members, entries: state.entries } })
+    r.fulfill({
+      json: {
+        rotation,
+        versions: state.versions ?? versionsFor(state.members),
+        entries: state.entries,
+      },
+    })
   )
   // The "Add a team" picker calls useTeams() unconditionally; default to none
   // so tests that don't care about Teams don't hit the real API.
@@ -227,6 +252,73 @@ test.describe("rotation management", () => {
       /fc-button-active/
     )
     await expect(page.locator(".fc")).toBeVisible()
+  })
+
+  test("shows a deleted engineer's name from the schedule history", async ({
+    page,
+  }) => {
+    await mockRotationPage(page, {
+      members: [memberFor("e1", 0)],
+      versions: [
+        {
+          id: "v-1",
+          rotationId: "rot-1",
+          effectiveFrom: rotation.anchorDate,
+          indexOffset: 0,
+          entries: [
+            { engineerId: "e1", name: "Ada Lovelace" },
+            { engineerId: "e-gone", name: "Margaret Hamilton" },
+          ],
+          createdAt: rotation.createdAt,
+        },
+      ],
+      entries: [
+        {
+          periodIndex: 0,
+          periodStart: "2027-01-04T00:00:00.000Z",
+          periodEnd: "2027-01-11T00:00:00.000Z",
+          baseEngineerId: "e-gone",
+          effectiveEngineerId: "e-gone",
+          override: null,
+        },
+      ],
+    })
+
+    await page.goto("/rotations/rot-1")
+
+    await expect(
+      page.getByText("Deleted engineer (Margaret Hamilton)").first()
+    ).toBeVisible()
+  })
+
+  test("shows a deleted engineer's name on an override they covered", async ({
+    page,
+  }) => {
+    await mockRotationPage(page, {
+      members: [memberFor("e1", 0)],
+      overrides: [
+        {
+          id: "ov-gone",
+          rotationId: "rot-1",
+          startDate: "2026-01-12T00:00:00.000Z",
+          endDate: "2026-01-18T00:00:00.000Z",
+          replacementEngineerId: "e-gone",
+          replacementEngineerName: "Margaret Hamilton",
+          originalEngineerId: "e1",
+          originalEngineerName: "Ada Lovelace",
+          reason: null,
+          createdByEmail: "ada@artsymail.com",
+          swapGroupId: null,
+          createdAt: "2026-01-10T00:00:00.000Z",
+        },
+      ],
+    })
+
+    await page.goto("/rotations/rot-1")
+
+    await expect(
+      page.getByText("Covered by Deleted engineer (Margaret Hamilton)")
+    ).toBeVisible()
   })
 
   test("removes an override", async ({ page }) => {

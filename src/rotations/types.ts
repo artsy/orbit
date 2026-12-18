@@ -51,6 +51,28 @@ export interface RotationMember {
   engineer?: Engineer
 }
 
+/** One engineer in a membership version, with the name they had at the time. */
+export interface MembershipEntry {
+  engineerId: string
+  name: string
+}
+
+/**
+ * The on-call order of a scheduled rotation from `effectiveFrom` until the
+ * next version. Versions are append-only, so changing the member list never
+ * rewrites past periods. Only active engineers are listed.
+ */
+export interface RotationMembershipVersion {
+  id: string
+  rotationId: string
+  /** First instant this version applies to (ISO string). */
+  effectiveFrom: string
+  /** Shifts the round-robin: entry index is `(periodIndex + indexOffset) mod n`. */
+  indexOffset: number
+  entries: MembershipEntry[]
+  createdAt: string
+}
+
 /**
  * A named group of engineers, independent of any rotation — a convenience
  * for bulk-adding its members to a rotation's on-call order. See /teams.
@@ -77,14 +99,15 @@ export interface Override {
   startDate: string
   endDate: string
   replacementEngineerId: string
+  /** The replacement's name when the override was made; survives deleting them. */
+  replacementEngineerName: string
   originalEngineerId: string | null
+  originalEngineerName: string | null
   reason: string | null
   createdByEmail: string
   /** Links the two reciprocal rows produced by a shift swap. */
   swapGroupId: string | null
   createdAt: string
-  /** Optionally populated by the API for convenience. */
-  replacementEngineer?: Engineer
 }
 
 // ---------------------------------------------------------------------------
@@ -108,7 +131,8 @@ export interface ScheduleEntry {
 
 export interface ScheduleResponse {
   rotation: Rotation
-  members: RotationMember[]
+  /** Every membership version, so clients can recompute the base schedule. */
+  versions: RotationMembershipVersion[]
   entries: ScheduleEntry[]
 }
 

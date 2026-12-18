@@ -12,7 +12,7 @@ import {
 } from "utils/api/handler"
 import {
   serializeEngineer,
-  serializeMember,
+  serializeMembership,
   serializeOverride,
   serializeRotation,
 } from "utils/api/serialize"
@@ -53,11 +53,10 @@ export default async function handler(
   // A window that always contains the current period and the next one.
   const rangeEnd = addDays(now, Math.max(rotation.cadenceDays, 1) * 2 + 1)
 
-  const [members, overrides] = await Promise.all([
-    prisma.rotationMember.findMany({
+  const [versions, overrides] = await Promise.all([
+    prisma.rotationMembership.findMany({
       where: { rotationId },
-      orderBy: { position: "asc" },
-      include: { engineer: true },
+      orderBy: { effectiveFrom: "asc" },
     }),
     prisma.override.findMany({
       where: {
@@ -65,38 +64,57 @@ export default async function handler(
         startDate: { lte: rangeEnd },
         endDate: { gte: now },
       },
-      include: { replacementEngineer: true },
     }),
   ])
 
   const serializedRotation = serializeRotation(rotation)
-  const serializedMembers = members.map(serializeMember)
+  const serializedVersions = versions.map(serializeMembership)
   const serializedOverrides = overrides.map(serializeOverride)
 
   const entries = getScheduleForRange(
     serializedRotation,
-    serializedMembers,
+    serializedVersions,
     serializedOverrides,
     now,
     rangeEnd
   )
 
-  // Look up the effective engineer from the base members and any override
-  // replacements (a replacement may not be a current member).
+  // The effective engineer may have left the list since (the change only
+  // applies from the next period), so look them up by id.
+  const engineers = await prisma.engineer.findMany({
+    where: {
+      id: {
+        in: entries.flatMap((entry) => entry.effectiveEngineerId ?? []),
+      },
+    },
+  })
+  // A deleted engineer can still hold the period in progress, so fall back to
+  // the name the version or override kept, as RotationSchedule does.
   const engineerById = new Map<string, Engineer>()
-  members.forEach((member) => {
-    if (member.engineer) {
-      engineerById.set(member.engineer.id, serializeEngineer(member.engineer))
-    }
-  })
-  overrides.forEach((override) => {
-    if (override.replacementEngineer) {
-      engineerById.set(
-        override.replacementEngineer.id,
-        serializeEngineer(override.replacementEngineer)
-      )
-    }
-  })
+  const addDeleted = (id: string, name: string, createdAt: string) =>
+    engineerById.set(id, {
+      id,
+      name: `Deleted engineer (${name})`,
+      email: "",
+      slackUserId: null,
+      active: false,
+      createdAt,
+    })
+  serializedVersions.forEach((version) =>
+    version.entries.forEach(({ engineerId, name }) =>
+      addDeleted(engineerId, name, version.createdAt)
+    )
+  )
+  serializedOverrides.forEach((override) =>
+    addDeleted(
+      override.replacementEngineerId,
+      override.replacementEngineerName,
+      override.createdAt
+    )
+  )
+  engineers.forEach((engineer) =>
+    engineerById.set(engineer.id, serializeEngineer(engineer))
+  )
 
   const toSlot = (entry: ScheduleEntry | undefined): OnCallSlot | null =>
     entry

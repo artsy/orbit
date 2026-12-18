@@ -27,7 +27,7 @@ Relay/Metaphysics layer.
 | `src/system/` | RBAC (`Role`, `isPermitted`, `assertPermitted`) and app boot. |
 | `src/components/` | Palette UI — the schedule view and the override/swap forms. |
 | `src/pages/` | Routes: home, `/rotations/[id]`, `/engineers`, `/teams`, `/teams/[id]`, `/events`. |
-| `prisma/schema.prisma` | Data model: `Engineer`, `Rotation`, `RotationMember`, `Override`, `Event`, `Team`, `TeamMember`. |
+| `prisma/schema.prisma` | Data model: `Engineer`, `Rotation`, `RotationMember`, `RotationMembership`, `Override`, `Event`, `Team`, `TeamMember`. |
 
 ## The rotation model
 
@@ -38,12 +38,25 @@ Relay/Metaphysics layer.
   `description`, and its `timezone` is restricted to `Europe/Berlin`,
   `Europe/London`, or `America/New_York` (see
   [`src/rotations/timezones.ts`](../src/rotations/timezones.ts)).
-- The base on-call engineer for an instant is `members[periodIndex mod memberCount]`.
-  Period boundaries are computed in the rotation's **timezone** (via `@date-fns/tz`),
-  so the handoff stays at the same local wall-clock hour across daylight-saving
-  changes rather than drifting. Deactivated engineers are skipped.
+- The base on-call engineer for an instant is
+  `entries[(periodIndex + indexOffset) mod entryCount]`, using the membership
+  version in force when the period started. Period boundaries are computed in
+  the rotation's **timezone** (via `@date-fns/tz`), so the handoff stays at the
+  same local wall-clock hour across daylight-saving changes rather than drifting.
+- `RotationMembership` rows are an append-only history of a scheduled rotation's
+  on-call order. Each version holds `effectiveFrom`, an `indexOffset`, and
+  `entries` (`{ engineerId, name }` for the active engineers, in order). `entries`
+  is a snapshot with no foreign key to `Engineer`, so history survives an engineer
+  being deleted. A rotation's first version applies from its `anchorDate`; later
+  versions apply from the end of the period in progress when the list changed,
+  and replace any version dated after that.
+  `PUT /api/rotations/[id]/members` and an engineer's `active` flag changing each
+  write a version (`recordMembershipVersion` in `src/utils/api/membership.ts`).
+  `RotationMember` stays the editable current list.
 - An `Override` replaces the base engineer for an inclusive `[startDate, endDate]`
-  range. A swap is two overrides sharing a `swapGroupId`.
+  range. A swap is two overrides sharing a `swapGroupId`. An override stores the
+  names of its engineers and has no foreign key to `Engineer`, so it outlives
+  them.
 - The schedule is **computed on read** (`getScheduleForRange`) — overrides are
   the only mutable schedule state.
 - Every mutation across the app (rotations, membership, engineers, overrides,

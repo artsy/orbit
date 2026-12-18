@@ -46,9 +46,9 @@ used for `Override.createdByEmail`.
 ## Design note: it survives deletion
 
 The `Event` model has **no foreign key** to `Rotation`/`Engineer`/`Override` —
-those all cascade-delete (deleting a rotation removes its overrides and
-memberships; deleting an engineer removes their memberships and the overrides
-they covered). If the event log had a real relation to them, deleting a
+those cascade-delete or can be deleted (deleting a rotation removes its
+overrides and memberships; deleting an engineer removes their memberships). If
+the event log had a real relation to them, deleting a
 rotation would silently erase its own history right when it matters most.
 
 Instead, `rotationId`/`rotationName` on an `Event` are a **denormalized

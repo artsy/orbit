@@ -41,9 +41,7 @@ test.describe("engineers", () => {
     await page.getByRole("button", { name: "Add engineer" }).click()
 
     // Appears in the list (exact avoids matching the "Grace Hopper added" toast).
-    await expect(
-      page.getByText("Grace Hopper", { exact: true })
-    ).toBeVisible()
+    await expect(page.getByText("Grace Hopper", { exact: true })).toBeVisible()
   })
 
   test("deletes an engineer", async ({ page }) => {
@@ -76,8 +74,12 @@ test.describe("engineers", () => {
       return route.fallback()
     })
 
-    // The page confirms before deleting; auto-accept the dialog.
-    page.on("dialog", (dialog) => dialog.accept())
+    // The page confirms before deleting; accept the dialog and keep its text.
+    const messages: string[] = []
+    page.on("dialog", (dialog) => {
+      messages.push(dialog.message())
+      return dialog.accept()
+    })
 
     await page.goto("/engineers")
 
@@ -93,6 +95,8 @@ test.describe("engineers", () => {
     await expect(page.getByTestId("engineer-row-e2")).toHaveCount(0)
     await expect(page.getByText("Ada Lovelace", { exact: true })).toBeVisible()
     expect(deletedId).toBe("e2")
+    expect(messages).toHaveLength(1)
+    expect(messages[0]).toContain("removed from their current rotations")
   })
 
   test("edits an engineer", async ({ page }) => {

@@ -132,11 +132,42 @@ export const RotationSchedule: FC<RotationScheduleProps> = ({ rotationId }) => {
 
   const engineersById = useMemo<Record<string, Engineer>>(() => {
     const map: Record<string, Engineer> = {}
+    // Versions and overrides keep the names engineers had, so history still
+    // reads right once they're deleted. Real engineers overwrite these below.
+    const addDeleted = (id: string, name: string, createdAt: string) => {
+      map[id] = {
+        id,
+        name: `Deleted engineer (${name})`,
+        email: "",
+        slackUserId: null,
+        active: false,
+        createdAt,
+      }
+    }
+    ;(schedule?.versions ?? []).forEach((version) => {
+      version.entries.forEach(({ engineerId, name }) =>
+        addDeleted(engineerId, name, version.createdAt)
+      )
+    })
+    ;(overrides ?? []).forEach((override) => {
+      addDeleted(
+        override.replacementEngineerId,
+        override.replacementEngineerName,
+        override.createdAt
+      )
+      if (override.originalEngineerId && override.originalEngineerName) {
+        addDeleted(
+          override.originalEngineerId,
+          override.originalEngineerName,
+          override.createdAt
+        )
+      }
+    })
     ;(engineers ?? []).forEach((engineer) => {
       map[engineer.id] = engineer
     })
     return map
-  }, [engineers])
+  }, [engineers, schedule?.versions, overrides])
 
   const myEngineer = (engineers ?? []).find(
     (e) => e.email?.toLowerCase() === myEmail?.toLowerCase()
@@ -249,17 +280,17 @@ export const RotationSchedule: FC<RotationScheduleProps> = ({ rotationId }) => {
       const baselineOverrides = (overrides ?? []).filter(
         (o) => !groupIds.includes(o.id)
       )
-      const scheduleMembers = schedule?.members ?? []
+      const scheduleVersions = schedule?.versions ?? []
       const [first, second] = group
       const entryA = effectiveAssignmentForDate(
         rotation,
-        scheduleMembers,
+        scheduleVersions,
         baselineOverrides,
         parseISO(first.startDate)
       )
       const entryB = effectiveAssignmentForDate(
         rotation,
-        scheduleMembers,
+        scheduleVersions,
         baselineOverrides,
         parseISO(second.startDate)
       )
@@ -282,7 +313,7 @@ export const RotationSchedule: FC<RotationScheduleProps> = ({ rotationId }) => {
       )
       const baselineEntries = getScheduleForRange(
         rotation,
-        scheduleMembers,
+        scheduleVersions,
         baselineOverrides,
         windowStart,
         windowEnd

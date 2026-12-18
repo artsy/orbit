@@ -1,6 +1,6 @@
 import { addDays } from "date-fns"
 
-import { Override, Rotation, RotationMember } from "rotations/types"
+import { Override, Rotation, RotationMembershipVersion } from "rotations/types"
 
 import { buildSwap, getScheduleForRange } from "../schedule"
 import { upcomingShiftsFor } from "../shifts"
@@ -23,17 +23,17 @@ function makeRotation(overrides: Partial<Rotation> = {}): Rotation {
   }
 }
 
-function makeMember(
-  engineerId: string,
-  position: number,
-  overrides: Partial<RotationMember> = {}
-): RotationMember {
+function makeVersion(engineerIds: string[]): RotationMembershipVersion {
   return {
-    id: `member-${engineerId}-${position}`,
+    id: "version-1",
     rotationId: "rotation-1",
-    engineerId,
-    position,
-    ...overrides,
+    effectiveFrom: ANCHOR,
+    indexOffset: 0,
+    entries: engineerIds.map((engineerId) => ({
+      engineerId,
+      name: engineerId,
+    })),
+    createdAt: ANCHOR,
   }
 }
 
@@ -44,7 +44,9 @@ function makeOverride(overrides: Partial<Override> = {}): Override {
     startDate: ANCHOR,
     endDate: ANCHOR,
     replacementEngineerId: "eng-replacement",
+    replacementEngineerName: "Replacement",
     originalEngineerId: null,
+    originalEngineerName: null,
     reason: null,
     createdByEmail: "someone@example.com",
     swapGroupId: null,
@@ -53,11 +55,7 @@ function makeOverride(overrides: Partial<Override> = {}): Override {
   }
 }
 
-const THREE_MEMBERS = [
-  makeMember("eng-a", 0),
-  makeMember("eng-b", 1),
-  makeMember("eng-c", 2),
-]
+const THREE_VERSIONS = [makeVersion(["eng-a", "eng-b", "eng-c"])]
 
 describe("upcomingShiftsFor", () => {
   const rotation = makeRotation()
@@ -65,7 +63,7 @@ describe("upcomingShiftsFor", () => {
   it("returns an engineer's own base shifts when nothing is overridden", () => {
     const entries = getScheduleForRange(
       rotation,
-      THREE_MEMBERS,
+      THREE_VERSIONS,
       [],
       ANCHOR_DATE,
       addDays(ANCHOR_DATE, 20)
@@ -77,7 +75,7 @@ describe("upcomingShiftsFor", () => {
   it("excludes shifts that have already ended", () => {
     const entries = getScheduleForRange(
       rotation,
-      THREE_MEMBERS,
+      THREE_VERSIONS,
       [],
       ANCHOR_DATE,
       addDays(ANCHOR_DATE, 20)
@@ -89,10 +87,10 @@ describe("upcomingShiftsFor", () => {
 
   it("orders soonest-first and is not limited to any fixed count", () => {
     const rotationBiweekly = makeRotation({ cadenceDays: 7 })
-    const members = [makeMember("eng-solo", 0)]
+    const versions = [makeVersion(["eng-solo"])]
     const entries = getScheduleForRange(
       rotationBiweekly,
-      members,
+      versions,
       [],
       ANCHOR_DATE,
       addDays(ANCHOR_DATE, 30)
@@ -105,7 +103,7 @@ describe("upcomingShiftsFor", () => {
     // eng-a's period-0 shift <-> eng-c's period-2 shift.
     const swap = buildSwap({
       rotation,
-      members: THREE_MEMBERS,
+      versions: THREE_VERSIONS,
       overrides: [],
       engineerAId: "eng-a",
       engineerBId: "eng-c",
@@ -124,7 +122,7 @@ describe("upcomingShiftsFor", () => {
 
     const entries = getScheduleForRange(
       rotation,
-      THREE_MEMBERS,
+      THREE_VERSIONS,
       overrides,
       ANCHOR_DATE,
       addDays(ANCHOR_DATE, 20)

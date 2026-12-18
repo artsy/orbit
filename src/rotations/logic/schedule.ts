@@ -13,7 +13,7 @@ import {
   CreateOverrideBody,
   Override,
   Rotation,
-  RotationMember,
+  RotationMembershipVersion,
   ScheduleEntry,
 } from "rotations/types"
 
@@ -42,15 +42,6 @@ function periodStartInstant(rotation: Rotation, n: number): Date {
   return new Date(start.getTime())
 }
 
-function sortedEngineerIds(members: RotationMember[]): string[] {
-  return [...members]
-    // Skip deactivated engineers so they drop out of the round-robin. When the
-    // engineer isn't populated on the member we can't tell, so we keep it.
-    .filter((member) => member.engineer?.active !== false)
-    .sort((a, b) => a.position - b.position)
-    .map((member) => member.engineerId)
-}
-
 /** True when `date` falls within [start, end] inclusive, compared by calendar day. */
 function isWithinInclusive(date: Date, start: Date, end: Date): boolean {
   return (
@@ -76,21 +67,20 @@ function periodIndexForDate(rotation: Rotation, date: Date): number {
 
 /**
  * The engineer the base round-robin assigns for the period containing
- * `date`, or `null` if the rotation has no members.
+ * `date`, using the membership version in force at that period's start, or
+ * `null` if nobody is listed.
  */
 export function computeBaseAssignment(
   rotation: Rotation,
-  members: RotationMember[],
+  versions: RotationMembershipVersion[],
   date: Date
 ): string | null {
-  const engineerIds = sortedEngineerIds(members)
-  if (engineerIds.length === 0) {
-    return null
-  }
-
   const periodIndex = periodIndexForDate(rotation, date)
-  const wrappedIndex = nonNegativeMod(periodIndex, engineerIds.length)
-  return engineerIds[wrappedIndex]
+  const version = versionInForce(
+    versions,
+    periodStartInstant(rotation, periodIndex)
+  )
+  return version ? engineerIdForPeriod(version, periodIndex) : null
 }
 
 /**
@@ -105,6 +95,89 @@ export function getPeriodBounds(
   const periodStart = periodStartInstant(rotation, periodIndex)
   const periodEnd = periodStartInstant(rotation, periodIndex + 1)
   return { periodIndex, periodStart, periodEnd }
+}
+
+/**
+ * The membership version in force at `date`: the latest one effective by then.
+ * A date before the first version uses the first, so periods before the
+ * anchor still resolve. `null` when there are no versions.
+ */
+export function versionInForce(
+  versions: RotationMembershipVersion[],
+  date: Date
+): RotationMembershipVersion | null {
+  const sorted = [...versions].sort(
+    (a, b) =>
+      parseISO(a.effectiveFrom).getTime() - parseISO(b.effectiveFrom).getTime()
+  )
+  const inForce = sorted.filter(
+    (version) => parseISO(version.effectiveFrom).getTime() <= date.getTime()
+  )
+  return inForce[inForce.length - 1] ?? sorted[0] ?? null
+}
+
+function engineerIdForPeriod(
+  version: RotationMembershipVersion,
+  periodIndex: number
+): string | null {
+  if (version.entries.length === 0) return null
+  const index = nonNegativeMod(
+    periodIndex + version.indexOffset,
+    version.entries.length
+  )
+  return version.entries[index].engineerId
+}
+
+/**
+ * Where a new membership version starts and how it lines up with the old one.
+ *
+ * It starts at the end of the period containing `now`, so the period in
+ * progress and everything before it stay as they were. `indexOffset` keeps the
+ * engineer the old version had next up in that slot, or the nearest engineer
+ * after them who is still listed. Before any engineer has been listed there is
+ * nothing to preserve, so the first list applies from the anchor.
+ */
+export function nextVersion(params: {
+  rotation: Rotation
+  versions: RotationMembershipVersion[]
+  engineerIds: string[]
+  now: Date
+}): { effectiveFrom: string; indexOffset: number } {
+  const { rotation, versions, engineerIds, now } = params
+
+  if (!versions.some((version) => version.entries.length > 0)) {
+    return {
+      effectiveFrom: parseISO(rotation.anchorDate).toISOString(),
+      indexOffset: 0,
+    }
+  }
+
+  const { periodIndex, periodEnd } = getPeriodBounds(rotation, now)
+  const effectiveFrom = periodEnd.toISOString()
+  const firstPeriod = periodIndex + 1
+
+  // A version already queued for this boundary is about to be replaced.
+  const settled = versions.filter(
+    (version) => parseISO(version.effectiveFrom).getTime() < periodEnd.getTime()
+  )
+  const old = versionInForce(settled, periodEnd)
+  const nextUpId = old ? engineerIdForPeriod(old, firstPeriod) : null
+  if (!old || !nextUpId || engineerIds.length === 0) {
+    return { effectiveFrom, indexOffset: 0 }
+  }
+
+  const start = old.entries.findIndex((entry) => entry.engineerId === nextUpId)
+  for (let i = 0; i < old.entries.length; i++) {
+    const { engineerId } = old.entries[(start + i) % old.entries.length]
+    const index = engineerIds.indexOf(engineerId)
+    if (index !== -1) {
+      return {
+        effectiveFrom,
+        indexOffset: nonNegativeMod(index - firstPeriod, engineerIds.length),
+      }
+    }
+  }
+  return { effectiveFrom, indexOffset: 0 }
 }
 
 /**
@@ -180,14 +253,14 @@ export function isSwapGroupCurrent(
 /** The `ScheduleEntry` for a single period, by its index. */
 function entryForPeriodIndex(
   rotation: Rotation,
-  members: RotationMember[],
+  versions: RotationMembershipVersion[],
   overrides: Override[],
   periodIndex: number
 ): ScheduleEntry {
   const periodStart = periodStartInstant(rotation, periodIndex)
   const periodEnd = periodStartInstant(rotation, periodIndex + 1)
 
-  const baseEngineerId = computeBaseAssignment(rotation, members, periodStart)
+  const baseEngineerId = computeBaseAssignment(rotation, versions, periodStart)
   const { effectiveEngineerId, override } = applyOverrides(
     baseEngineerId,
     overrides,
@@ -210,13 +283,13 @@ function entryForPeriodIndex(
  */
 export function effectiveAssignmentForDate(
   rotation: Rotation,
-  members: RotationMember[],
+  versions: RotationMembershipVersion[],
   overrides: Override[],
   date: Date
 ): ScheduleEntry {
   return entryForPeriodIndex(
     rotation,
-    members,
+    versions,
     overrides,
     periodIndexForDate(rotation, date)
   )
@@ -227,7 +300,7 @@ export function effectiveAssignmentForDate(
  */
 export function getScheduleForRange(
   rotation: Rotation,
-  members: RotationMember[],
+  versions: RotationMembershipVersion[],
   overrides: Override[],
   rangeStart: Date,
   rangeEnd: Date
@@ -242,7 +315,7 @@ export function getScheduleForRange(
     periodIndex <= lastPeriodIndex;
     periodIndex++
   ) {
-    entries.push(entryForPeriodIndex(rotation, members, overrides, periodIndex))
+    entries.push(entryForPeriodIndex(rotation, versions, overrides, periodIndex))
   }
 
   return entries
@@ -250,7 +323,7 @@ export function getScheduleForRange(
 
 export interface BuildSwapParams {
   rotation: Rotation
-  members: RotationMember[]
+  versions: RotationMembershipVersion[]
   /** Overrides already in effect on the rotation, so a swap that trades a
    * shift someone holds only because of an earlier override/swap (not their
    * base round-robin slot) is validated — and recorded — against who is
@@ -286,7 +359,7 @@ export type BuildSwapResult =
 export function buildSwap(params: BuildSwapParams): BuildSwapResult {
   const {
     rotation,
-    members,
+    versions,
     overrides,
     engineerAId,
     engineerBId,
@@ -312,13 +385,13 @@ export function buildSwap(params: BuildSwapParams): BuildSwapResult {
 
   const entryA = entryForPeriodIndex(
     rotation,
-    members,
+    versions,
     overrides,
     boundsA.periodIndex
   )
   const entryB = entryForPeriodIndex(
     rotation,
-    members,
+    versions,
     overrides,
     boundsB.periodIndex
   )

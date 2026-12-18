@@ -20,10 +20,8 @@ model Engineer {
   active        Boolean  @default(true)
   createdAt     DateTime @default(now())
 
-  memberships          RotationMember[]
-  teamMemberships      TeamMember[]
-  replacementOverrides Override[]       @relation("ReplacementEngineer")
-  originalOverrides    Override[]       @relation("OriginalEngineer")
+  memberships     RotationMember[]
+  teamMemberships TeamMember[]
 }
 
 // A named group of engineers (e.g. "Frontend"), independent of any rotation —
@@ -66,8 +64,9 @@ model Rotation {
   nextPosition Int      @default(0)
   createdAt    DateTime @default(now())
 
-  members   RotationMember[]
-  overrides Override[]
+  members     RotationMember[]
+  memberships RotationMembership[]
+  overrides   Override[]
 }
 
 model RotationMember {
@@ -84,24 +83,45 @@ model RotationMember {
   @@unique([rotationId, position])
 }
 
-model Override {
-  id                    String   @id @default(cuid())
-  rotationId            String
-  // Inclusive date range this override covers.
-  startDate             DateTime
-  endDate               DateTime
-  replacementEngineerId String
-  // Snapshot of who the base rotation had on-call when the override was created.
-  originalEngineerId    String?
-  reason                String?
-  createdByEmail        String
-  // Links the two reciprocal rows produced by a shift swap.
-  swapGroupId           String?
-  createdAt             DateTime @default(now())
+// Append-only history of a scheduled rotation's on-call order. The schedule
+// reads the version in force at each period start, so changing the member list
+// never rewrites past periods. `entries` is a snapshot ([{ engineerId, name }])
+// with no foreign key, so history survives an engineer being deleted.
+model RotationMembership {
+  id            String   @id @default(cuid())
+  rotationId    String
+  // First instant this version applies to.
+  effectiveFrom DateTime
+  // Shifts the round-robin so the engineer who was next up stays next up.
+  indexOffset   Int      @default(0)
+  entries       Json
+  createdAt     DateTime @default(now())
 
-  rotation            Rotation  @relation(fields: [rotationId], references: [id], onDelete: Cascade)
-  replacementEngineer Engineer  @relation("ReplacementEngineer", fields: [replacementEngineerId], references: [id])
-  originalEngineer    Engineer? @relation("OriginalEngineer", fields: [originalEngineerId], references: [id])
+  rotation Rotation @relation(fields: [rotationId], references: [id], onDelete: Cascade)
+
+  @@unique([rotationId, effectiveFrom])
+}
+
+model Override {
+  id                      String   @id @default(cuid())
+  rotationId              String
+  // Inclusive date range this override covers.
+  startDate               DateTime
+  endDate                 DateTime
+  // The engineer ids have no foreign key and the names are snapshots, so an
+  // override survives its engineer being deleted.
+  replacementEngineerId   String
+  replacementEngineerName String
+  // Snapshot of who the base rotation had on-call when the override was created.
+  originalEngineerId      String?
+  originalEngineerName    String?
+  reason                  String?
+  createdByEmail          String
+  // Links the two reciprocal rows produced by a shift swap.
+  swapGroupId             String?
+  createdAt               DateTime @default(now())
+
+  rotation Rotation @relation(fields: [rotationId], references: [id], onDelete: Cascade)
 
   @@index([rotationId, startDate, endDate])
   @@index([swapGroupId])

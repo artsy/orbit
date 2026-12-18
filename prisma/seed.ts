@@ -24,6 +24,7 @@ async function main() {
   // --- Clear existing data, FK-safe order -----------------------------------
   await prisma.event.deleteMany()
   await prisma.override.deleteMany()
+  await prisma.rotationMembership.deleteMany()
   await prisma.rotationMember.deleteMany()
   await prisma.rotation.deleteMany()
   await prisma.engineer.deleteMany()
@@ -73,6 +74,14 @@ async function main() {
     })),
   })
 
+  await prisma.rotationMembership.create({
+    data: {
+      rotationId: rotation.id,
+      effectiveFrom: rotation.anchorDate,
+      entries: engineers.map(({ id, name }) => ({ engineerId: id, name })),
+    },
+  })
+
   const [ada, grace, alan, katherine, margaret] = engineers
 
   // --- Demo override: Grace covers Ada's second shift ------------------------
@@ -84,7 +93,9 @@ async function main() {
       startDate: overrideStart,
       endDate: overrideEnd,
       replacementEngineerId: grace.id,
+      replacementEngineerName: grace.name,
       originalEngineerId: ada.id,
+      originalEngineerName: ada.name,
       reason: "Ada is out at a conference",
       createdByEmail: "ada@artsymail.com",
     },
@@ -115,7 +126,9 @@ async function main() {
         startDate: alanShiftStart,
         endDate: alanShiftEnd,
         replacementEngineerId: katherine.id,
+        replacementEngineerName: katherine.name,
         originalEngineerId: alan.id,
+        originalEngineerName: alan.name,
         reason: "Shift swap with Katherine",
         createdByEmail: "alan@artsymail.com",
         swapGroupId,
@@ -128,7 +141,9 @@ async function main() {
         startDate: katherineShiftStart,
         endDate: katherineShiftEnd,
         replacementEngineerId: alan.id,
+        replacementEngineerName: alan.name,
         originalEngineerId: katherine.id,
+        originalEngineerName: katherine.name,
         reason: "Shift swap with Alan",
         createdByEmail: "katherine@artsymail.com",
         swapGroupId,
@@ -185,6 +200,16 @@ async function main() {
       engineerId: engineer.id,
       position,
     })),
+  })
+  await prisma.rotationMembership.create({
+    data: {
+      rotationId: releaseRotation.id,
+      effectiveFrom: releaseRotation.anchorDate,
+      entries: releaseCaptains.map(({ id, name }) => ({
+        engineerId: id,
+        name,
+      })),
+    },
   })
 
   console.log("Seed complete:")

@@ -10,6 +10,7 @@ import {
 } from "utils/api/handler"
 import { serializeOverride } from "utils/api/serialize"
 import { recordEvent } from "utils/api/events"
+import { engineerNames } from "utils/api/engineers"
 import { Override, UpdateOverrideBody } from "rotations/types"
 
 export default async function handler(
@@ -29,21 +30,16 @@ export default async function handler(
 
   const existing = await prisma.override.findUnique({
     where: { id },
-    include: { replacementEngineer: true, rotation: true },
+    include: { rotation: true },
   })
   if (!existing) return sendError(res, 404, "Override not found")
 
   if (req.method === "DELETE") {
-    const override = await prisma.override.delete({
-      where: { id },
-      include: { replacementEngineer: true },
-    })
+    const override = await prisma.override.delete({ where: { id } })
     await recordEvent(prisma, {
       action: "override.deleted",
       actorEmail: user.email as string,
-      summary: `Deleted override for ${
-        existing.replacementEngineer?.name ?? existing.replacementEngineerId
-      } on "${existing.rotation.name}"`,
+      summary: `Deleted override for ${existing.replacementEngineerName} on "${existing.rotation.name}"`,
       rotationId: existing.rotation.id,
       rotationName: existing.rotation.name,
     })
@@ -57,6 +53,7 @@ export default async function handler(
     startDate?: Date
     endDate?: Date
     replacementEngineerId?: string
+    replacementEngineerName?: string
     reason?: string | null
   } = {}
 
@@ -77,24 +74,24 @@ export default async function handler(
   }
 
   if (body.replacementEngineerId !== undefined) {
+    const names = await engineerNames(prisma, [body.replacementEngineerId])
+    const replacementEngineerName = names.get(body.replacementEngineerId)
+    if (!replacementEngineerName) {
+      return sendError(res, 400, "replacementEngineerId must be an engineer")
+    }
     data.replacementEngineerId = body.replacementEngineerId
+    data.replacementEngineerName = replacementEngineerName
   }
 
   if (body.reason !== undefined) {
     data.reason = body.reason
   }
 
-  const override = await prisma.override.update({
-    where: { id },
-    data,
-    include: { replacementEngineer: true },
-  })
+  const override = await prisma.override.update({ where: { id }, data })
   await recordEvent(prisma, {
     action: "override.updated",
     actorEmail: user.email as string,
-    summary: `Updated override for ${
-      override.replacementEngineer?.name ?? override.replacementEngineerId
-    } on "${existing.rotation.name}"`,
+    summary: `Updated override for ${override.replacementEngineerName} on "${existing.rotation.name}"`,
     rotationId: existing.rotation.id,
     rotationName: existing.rotation.name,
   })

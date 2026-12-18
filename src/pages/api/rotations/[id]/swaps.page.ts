@@ -12,11 +12,12 @@ import {
   sendError,
 } from "utils/api/handler"
 import {
-  serializeMember,
+  serializeMembership,
   serializeOverride,
   serializeRotation,
 } from "utils/api/serialize"
 import { recordEvent } from "utils/api/events"
+import { engineerNames } from "utils/api/engineers"
 import { CreateSwapBody, Override } from "rotations/types"
 
 export default async function handler(
@@ -60,10 +61,8 @@ export default async function handler(
     return sendError(res, 400, "turn-based rotation has no swaps")
   }
 
-  const members = await prisma.rotationMember.findMany({
+  const versions = await prisma.rotationMembership.findMany({
     where: { rotationId },
-    orderBy: { position: "asc" },
-    include: { engineer: true },
   })
 
   // Needed so the swap is validated (and its `originalEngineerId` recorded)
@@ -75,13 +74,11 @@ export default async function handler(
   })
 
   const serializedRotation = serializeRotation(rotation)
-  const serializedMembers = members.map(serializeMember)
-
   const swapGroupId = crypto.randomUUID()
 
   const result = buildSwap({
     rotation: serializedRotation,
-    members: serializedMembers,
+    versions: versions.map(serializeMembership),
     overrides: existingOverrides.map(serializeOverride),
     engineerAId: body.engineerAId,
     engineerBId: body.engineerBId,
@@ -94,6 +91,16 @@ export default async function handler(
 
   const [overrideForA, overrideForB] = result.overrides
 
+  const names = await engineerNames(prisma, [
+    body.engineerAId,
+    body.engineerBId,
+  ])
+  const nameA = names.get(body.engineerAId)
+  const nameB = names.get(body.engineerBId)
+  if (!nameA || !nameB) {
+    return sendError(res, 400, "engineerAId and engineerBId must be engineers")
+  }
+
   const created = await prisma.$transaction(async (tx) => {
     const createdA = await tx.override.create({
       data: {
@@ -101,12 +108,13 @@ export default async function handler(
         startDate: new Date(overrideForA.startDate),
         endDate: new Date(overrideForA.endDate),
         replacementEngineerId: overrideForA.replacementEngineerId,
+        replacementEngineerName: nameB,
         originalEngineerId: overrideForA.originalEngineerId ?? null,
+        originalEngineerName: nameA,
         reason: body.reason ?? null,
         swapGroupId,
         createdByEmail: user.email as string,
       },
-      include: { replacementEngineer: true },
     })
 
     const createdB = await tx.override.create({
@@ -115,27 +123,19 @@ export default async function handler(
         startDate: new Date(overrideForB.startDate),
         endDate: new Date(overrideForB.endDate),
         replacementEngineerId: overrideForB.replacementEngineerId,
+        replacementEngineerName: nameA,
         originalEngineerId: overrideForB.originalEngineerId ?? null,
+        originalEngineerName: nameB,
         reason: body.reason ?? null,
         swapGroupId,
         createdByEmail: user.email as string,
       },
-      include: { replacementEngineer: true },
     })
-
-    const engineerA = serializedMembers.find(
-      (m) => m.engineerId === body.engineerAId
-    )?.engineer
-    const engineerB = serializedMembers.find(
-      (m) => m.engineerId === body.engineerBId
-    )?.engineer
 
     await recordEvent(tx, {
       action: "swap.created",
       actorEmail: user.email as string,
-      summary: `Swapped shifts between ${
-        engineerA?.name ?? body.engineerAId
-      } and ${engineerB?.name ?? body.engineerBId} on "${rotation.name}"`,
+      summary: `Swapped shifts between ${nameA} and ${nameB} on "${rotation.name}"`,
       rotationId: rotation.id,
       rotationName: rotation.name,
     })
