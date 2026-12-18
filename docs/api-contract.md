@@ -22,7 +22,7 @@ on missing resource `404 { error }`.
 | GET | `/api/engineers` | — | `Engineer[]` |
 | POST | `/api/engineers` | `CreateEngineerBody` | `Engineer` (201) |
 | PATCH | `/api/engineers/[id]` | `UpdateEngineerBody` | `Engineer` |
-| DELETE | `/api/engineers/[id]` | — | `Engineer` (hard-deletes; also removes their memberships and covering overrides) |
+| DELETE | `/api/engineers/[id]` | — | `Engineer` (hard-deletes; also removes their memberships and covering overrides). Returns `409` with `DeleteEngineerConflict` when a rotation's membership history lists them; add `?force=true` to delete anyway. Past schedules keep showing them as a deleted engineer. |
 
 An `Engineer` has an optional `slackUserId` (the Slack user ID, for bot
 `@mentions` — stable across handle changes) and an `active` flag (inactive

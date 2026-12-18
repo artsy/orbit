@@ -10,12 +10,21 @@ import {
 } from "utils/api/handler"
 import { serializeEngineer } from "utils/api/serialize"
 import { recordEvent } from "utils/api/events"
-import { recordMembershipVersionsForEngineer } from "utils/api/membership"
-import { Engineer, UpdateEngineerBody } from "rotations/types"
+import {
+  recordMembershipVersion,
+  recordMembershipVersionsForEngineer,
+  rotationsListing,
+  scheduledRotationsOf,
+} from "utils/api/membership"
+import {
+  DeleteEngineerConflict,
+  Engineer,
+  UpdateEngineerBody,
+} from "rotations/types"
 
 export default async function handler(
   req: NextApiRequest,
-  res: NextApiResponse<Engineer | { error: string }>
+  res: NextApiResponse<Engineer | DeleteEngineerConflict | { error: string }>
 ) {
   const user = await requireUser(req, res)
   if (!user) return
@@ -60,6 +69,18 @@ export default async function handler(
       const existing = await prisma.engineer.findUnique({ where: { id } })
       if (!existing) return sendError(res, 404, "Engineer not found")
 
+      // Past schedules keep listing a deleted engineer, so ask first.
+      if (req.query.force !== "true") {
+        const rotations = await rotationsListing(prisma, id)
+        if (rotations.length > 0) {
+          const names = rotations.map((rotation) => rotation.name).join(", ")
+          return res.status(409).json({
+            error: `${existing.name} is in the schedule history of ${names}. Deleting keeps that history and shows them as a deleted engineer.`,
+            rotations,
+          })
+        }
+      }
+
       // Hard delete. Remove dependent rows first to avoid FK violations:
       // overrides this engineer covers are dropped, the originalEngineer
       // snapshot is nulled where it pointed at them, and their rotation and
@@ -70,7 +91,11 @@ export default async function handler(
           where: { originalEngineerId: id },
           data: { originalEngineerId: null },
         })
+        const rotations = await scheduledRotationsOf(tx, id)
         await tx.rotationMember.deleteMany({ where: { engineerId: id } })
+        for (const rotation of rotations) {
+          await recordMembershipVersion(tx, rotation, new Date())
+        }
         await tx.teamMember.deleteMany({ where: { engineerId: id } })
         const deleted = await tx.engineer.delete({ where: { id } })
 

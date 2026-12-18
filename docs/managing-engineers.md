@@ -78,12 +78,21 @@ references remain.
 **In the UI:** on **`/engineers`**, click **Delete** next to the person (you'll
 be asked to confirm).
 
+If the engineer appears in the schedule history of any rotation, the app warns
+you which rotations list them and asks **Delete anyway?** Deleting keeps that
+history: past weeks show them as **Deleted engineer (their name)**. From the
+next period on, they're no longer in the rotation's order, as for any removal.
+
 **Via the API:**
 
 ```sh
 curl -X DELETE http://localhost:3000/api/engineers/<engineerId> \
   -H "Cookie: <your-session-cookie>"
 ```
+
+For an engineer in a rotation's history this returns `409` with
+`{ "error": "...", "rotations": [{ "id": "...", "name": "..." }] }` and deletes
+nothing. Repeat the request with `?force=true` to delete anyway.
 
 ## Create a rotation
 

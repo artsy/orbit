@@ -55,17 +55,37 @@ export async function recordMembershipVersion(
   })
 }
 
+export async function scheduledRotationsOf(
+  client: PrismaClient | Prisma.TransactionClient,
+  engineerId: string
+): Promise<Rotation[]> {
+  const memberships = await client.rotationMember.findMany({
+    where: { engineerId, rotation: { kind: "scheduled" } },
+    include: { rotation: true },
+  })
+  return memberships.map(({ rotation }) => rotation)
+}
+
 /** Records a version for every scheduled rotation the engineer belongs to. */
 export async function recordMembershipVersionsForEngineer(
   client: PrismaClient | Prisma.TransactionClient,
   engineerId: string,
   now: Date
 ) {
-  const memberships = await client.rotationMember.findMany({
-    where: { engineerId, rotation: { kind: "scheduled" } },
-    include: { rotation: true },
-  })
-  for (const { rotation } of memberships) {
+  for (const rotation of await scheduledRotationsOf(client, engineerId)) {
     await recordMembershipVersion(client, rotation, now)
   }
+}
+
+/** The rotations whose membership history lists the engineer. */
+export async function rotationsListing(
+  client: PrismaClient | Prisma.TransactionClient,
+  engineerId: string
+) {
+  const versions = await client.rotationMembership.findMany({
+    where: { entries: { array_contains: [{ engineerId }] } },
+    select: { rotation: { select: { id: true, name: true } } },
+  })
+  const byId = new Map(versions.map(({ rotation }) => [rotation.id, rotation]))
+  return [...byId.values()]
 }

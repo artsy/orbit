@@ -64,6 +64,8 @@ async function mockRotationPage(
   page: Page,
   init: {
     members?: any[]
+    // Replaces the version derived from `members`, for history tests.
+    versions?: any[]
     overrides?: any[]
     entries?: any[]
     teams?: any[]
@@ -71,6 +73,7 @@ async function mockRotationPage(
 ) {
   const state = {
     members: init.members ?? [],
+    versions: init.versions,
     overrides: init.overrides ?? [],
     entries: init.entries ?? [],
   }
@@ -81,7 +84,7 @@ async function mockRotationPage(
     r.fulfill({
       json: {
         rotation,
-        versions: versionsFor(state.members),
+        versions: state.versions ?? versionsFor(state.members),
         entries: state.entries,
       },
     })
@@ -249,6 +252,43 @@ test.describe("rotation management", () => {
       /fc-button-active/
     )
     await expect(page.locator(".fc")).toBeVisible()
+  })
+
+  test("shows a deleted engineer's name from the schedule history", async ({
+    page,
+  }) => {
+    await mockRotationPage(page, {
+      members: [memberFor("e1", 0)],
+      versions: [
+        {
+          id: "v-1",
+          rotationId: "rot-1",
+          effectiveFrom: rotation.anchorDate,
+          indexOffset: 0,
+          entries: [
+            { engineerId: "e1", name: "Ada Lovelace" },
+            { engineerId: "e-gone", name: "Margaret Hamilton" },
+          ],
+          createdAt: rotation.createdAt,
+        },
+      ],
+      entries: [
+        {
+          periodIndex: 0,
+          periodStart: "2027-01-04T00:00:00.000Z",
+          periodEnd: "2027-01-11T00:00:00.000Z",
+          baseEngineerId: "e-gone",
+          effectiveEngineerId: "e-gone",
+          override: null,
+        },
+      ],
+    })
+
+    await page.goto("/rotations/rot-1")
+
+    await expect(
+      page.getByText("Deleted engineer (Margaret Hamilton)").first()
+    ).toBeVisible()
   })
 
   test("removes an override", async ({ page }) => {

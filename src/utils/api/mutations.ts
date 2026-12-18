@@ -10,6 +10,7 @@ import {
   CreateRotationBody,
   CreateSwapBody,
   CreateTeamBody,
+  DeleteEngineerConflict,
   Engineer,
   Override,
   Rotation,
@@ -24,6 +25,21 @@ import {
   UpdateTeamBody,
 } from "rotations/types"
 
+async function failure(res: Response): Promise<Error> {
+  let message = `Request failed with status ${res.status}`
+
+  try {
+    const body = await res.json()
+    if (body?.error) {
+      message = body.error
+    }
+  } catch {
+    // response body wasn't JSON — fall back to the status message above
+  }
+
+  return new Error(message)
+}
+
 async function request<T>(
   input: string,
   init: RequestInit & { method: string }
@@ -36,20 +52,7 @@ async function request<T>(
     },
   })
 
-  if (!res.ok) {
-    let message = `Request failed with status ${res.status}`
-
-    try {
-      const body = await res.json()
-      if (body?.error) {
-        message = body.error
-      }
-    } catch {
-      // response body wasn't JSON — fall back to the status message above
-    }
-
-    throw new Error(message)
-  }
+  if (!res.ok) throw await failure(res)
 
   return res.json()
 }
@@ -73,10 +76,29 @@ export async function updateEngineer(
   })
 }
 
-export async function deleteEngineer(id: string): Promise<Engineer> {
-  return request<Engineer>(`/api/engineers/${id}`, {
+export type DeleteEngineerResult =
+  | { kind: "deleted"; engineer: Engineer }
+  | { kind: "in-history"; conflict: DeleteEngineerConflict }
+
+/**
+ * Without `force`, an engineer who appears in a rotation's schedule history
+ * isn't deleted: the API answers 409 and this returns the conflict instead.
+ */
+export async function deleteEngineer(
+  id: string,
+  force = false
+): Promise<DeleteEngineerResult> {
+  const res = await fetch(`/api/engineers/${id}${force ? "?force=true" : ""}`, {
     method: "DELETE",
   })
+
+  if (res.status === 409) {
+    const conflict: DeleteEngineerConflict = await res.json()
+    return { kind: "in-history", conflict }
+  }
+  if (!res.ok) throw await failure(res)
+
+  return { kind: "deleted", engineer: await res.json() }
 }
 
 export async function createRotation(

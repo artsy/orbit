@@ -70,7 +70,14 @@ export default function EngineersPage() {
     setDeletingId(engineer.id)
 
     try {
-      await deleteEngineer(engineer.id)
+      let result = await deleteEngineer(engineer.id)
+
+      if (result.kind === "in-history") {
+        if (!window.confirm(`${result.conflict.error}\n\nDelete anyway?`)) {
+          return
+        }
+        result = await deleteEngineer(engineer.id, true)
+      }
 
       setEngineers((current) => current.filter((e) => e.id !== engineer.id))
 

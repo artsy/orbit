@@ -132,11 +132,25 @@ export const RotationSchedule: FC<RotationScheduleProps> = ({ rotationId }) => {
 
   const engineersById = useMemo<Record<string, Engineer>>(() => {
     const map: Record<string, Engineer> = {}
+    // Versions keep the name an engineer had, so history still reads right
+    // once they're deleted. Real engineers overwrite these below.
+    ;(schedule?.versions ?? []).forEach((version) => {
+      version.entries.forEach(({ engineerId, name }) => {
+        map[engineerId] = {
+          id: engineerId,
+          name: `Deleted engineer (${name})`,
+          email: "",
+          slackUserId: null,
+          active: false,
+          createdAt: version.createdAt,
+        }
+      })
+    })
     ;(engineers ?? []).forEach((engineer) => {
       map[engineer.id] = engineer
     })
     return map
-  }, [engineers])
+  }, [engineers, schedule?.versions])
 
   const myEngineer = (engineers ?? []).find(
     (e) => e.email?.toLowerCase() === myEmail?.toLowerCase()
