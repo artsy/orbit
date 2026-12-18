@@ -15,6 +15,7 @@ jest.mock("lib/db", () => ({
       findMany: jest.fn(),
       create: jest.fn(),
     },
+    engineer: { findMany: jest.fn() },
     event: { create: jest.fn() },
     $transaction: jest.fn(),
   },
@@ -42,6 +43,7 @@ const mockRotationFindUnique = prisma.rotation.findUnique as jest.Mock
 const mockRotationCreate = prisma.rotation.create as jest.Mock
 const mockRotationUpdate = prisma.rotation.update as jest.Mock
 const mockOverrideCreate = prisma.override.create as jest.Mock
+const mockEngineerFindMany = prisma.engineer.findMany as jest.Mock
 const mockTransaction = prisma.$transaction as jest.Mock
 const mockRecordMembershipVersion = recordMembershipVersion as jest.Mock
 
@@ -232,18 +234,23 @@ describe("POST /api/rotations/[id]/overrides", () => {
   }
 
   beforeEach(() => {
+    mockEngineerFindMany.mockResolvedValue([
+      { id: "eng-a", name: "Engineer eng-a" },
+      { id: "eng-b", name: "Engineer eng-b" },
+    ])
     mockOverrideCreate.mockResolvedValue({
       id: "override-1",
       rotationId: "rotation-1",
       startDate: new Date(body.startDate),
       endDate: new Date(body.endDate),
       replacementEngineerId: "eng-b",
+      replacementEngineerName: "Engineer eng-b",
       originalEngineerId: null,
+      originalEngineerName: null,
       reason: null,
       createdByEmail: "ada@artsy.net",
       swapGroupId: null,
       createdAt: new Date("2026-01-01T00:00:00.000Z"),
-      replacementEngineer: engineer("eng-b"),
     })
   })
 
@@ -265,6 +272,34 @@ describe("POST /api/rotations/[id]/overrides", () => {
     const res = await call(overridesHandler, "POST", body)
 
     expect(res._getStatusCode()).toBe(201)
+  })
+
+  it("stores the engineers' names on the override", async () => {
+    mockRotationFindUnique.mockResolvedValue(SCHEDULED)
+
+    await call(overridesHandler, "POST", {
+      ...body,
+      originalEngineerId: "eng-a",
+    })
+
+    expect(mockOverrideCreate).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        replacementEngineerId: "eng-b",
+        replacementEngineerName: "Engineer eng-b",
+        originalEngineerId: "eng-a",
+        originalEngineerName: "Engineer eng-a",
+      }),
+    })
+  })
+
+  it("returns 400 when the replacement is not an engineer", async () => {
+    mockRotationFindUnique.mockResolvedValue(SCHEDULED)
+    mockEngineerFindMany.mockResolvedValue([])
+
+    const res = await call(overridesHandler, "POST", body)
+
+    expect(res._getStatusCode()).toBe(400)
+    expect(mockOverrideCreate).not.toHaveBeenCalled()
   })
 })
 

@@ -53,7 +53,9 @@ Relay/Metaphysics layer.
   write a version (`recordMembershipVersion` in `src/utils/api/membership.ts`).
   `RotationMember` stays the editable current list.
 - An `Override` replaces the base engineer for an inclusive `[startDate, endDate]`
-  range. A swap is two overrides sharing a `swapGroupId`.
+  range. A swap is two overrides sharing a `swapGroupId`. An override stores the
+  names of its engineers and has no foreign key to `Engineer`, so it outlives
+  them.
 - The schedule is **computed on read** (`getScheduleForRange`) — overrides are
   the only mutable schedule state.
 - Every mutation across the app (rotations, membership, engineers, overrides,

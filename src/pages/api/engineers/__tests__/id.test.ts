@@ -245,6 +245,13 @@ describe("DELETE /api/engineers/[id]", () => {
     expect(mockEngineerDelete).toHaveBeenCalled()
   })
 
+  it("leaves the engineer's overrides and swaps in place", async () => {
+    await callDelete({ force: "true" })
+
+    expect(prisma.override.deleteMany).not.toHaveBeenCalled()
+    expect(prisma.override.updateMany).not.toHaveBeenCalled()
+  })
+
   it("records a version for each scheduled rotation after removing the member rows", async () => {
     mockScheduledRotationsOf.mockResolvedValue([ROTATION])
 

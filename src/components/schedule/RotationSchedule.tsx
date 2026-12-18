@@ -132,25 +132,42 @@ export const RotationSchedule: FC<RotationScheduleProps> = ({ rotationId }) => {
 
   const engineersById = useMemo<Record<string, Engineer>>(() => {
     const map: Record<string, Engineer> = {}
-    // Versions keep the name an engineer had, so history still reads right
-    // once they're deleted. Real engineers overwrite these below.
+    // Versions and overrides keep the names engineers had, so history still
+    // reads right once they're deleted. Real engineers overwrite these below.
+    const addDeleted = (id: string, name: string, createdAt: string) => {
+      map[id] = {
+        id,
+        name: `Deleted engineer (${name})`,
+        email: "",
+        slackUserId: null,
+        active: false,
+        createdAt,
+      }
+    }
     ;(schedule?.versions ?? []).forEach((version) => {
-      version.entries.forEach(({ engineerId, name }) => {
-        map[engineerId] = {
-          id: engineerId,
-          name: `Deleted engineer (${name})`,
-          email: "",
-          slackUserId: null,
-          active: false,
-          createdAt: version.createdAt,
-        }
-      })
+      version.entries.forEach(({ engineerId, name }) =>
+        addDeleted(engineerId, name, version.createdAt)
+      )
+    })
+    ;(overrides ?? []).forEach((override) => {
+      addDeleted(
+        override.replacementEngineerId,
+        override.replacementEngineerName,
+        override.createdAt
+      )
+      if (override.originalEngineerId && override.originalEngineerName) {
+        addDeleted(
+          override.originalEngineerId,
+          override.originalEngineerName,
+          override.createdAt
+        )
+      }
     })
     ;(engineers ?? []).forEach((engineer) => {
       map[engineer.id] = engineer
     })
     return map
-  }, [engineers, schedule?.versions])
+  }, [engineers, schedule?.versions, overrides])
 
   const myEngineer = (engineers ?? []).find(
     (e) => e.email?.toLowerCase() === myEmail?.toLowerCase()

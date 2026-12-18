@@ -70,18 +70,18 @@ record, history, and past event log entries are kept. Deleting is
 
 ## Delete an engineer
 
-Deleting an engineer **permanently removes** them. Their rotation memberships
-are removed, any overrides where they were the replacement are deleted, and the
-`originalEngineer` snapshot on other overrides is cleared — so no dangling
-references remain.
+Deleting an engineer **permanently removes** them and their team and rotation
+memberships. Overrides and swaps they were part of stay in place, and keep
+showing the name they had (an override stores the names of its engineers).
 
 **In the UI:** on **`/engineers`**, click **Delete** next to the person (you'll
 be asked to confirm).
 
-If the engineer appears in the schedule history of any rotation, the app warns
-you which rotations list them and asks **Delete anyway?** Deleting keeps that
-history: past weeks show them as **Deleted engineer (their name)**. From the
-next period on, they're no longer in the rotation's order, as for any removal.
+If the engineer appears in the schedule history or the overrides of any
+rotation, the app warns you which rotations list them and asks **Delete
+anyway?** Deleting keeps that history: past weeks and the overrides they
+covered show them as **Deleted engineer (their name)**. From the next period
+on, they're no longer in the rotation's order, as for any removal.
 
 **Via the API:**
 
@@ -90,7 +90,7 @@ curl -X DELETE http://localhost:3000/api/engineers/<engineerId> \
   -H "Cookie: <your-session-cookie>"
 ```
 
-For an engineer in a rotation's history this returns `409` with
+For an engineer in a rotation's history or overrides this returns `409` with
 `{ "error": "...", "rotations": [{ "id": "...", "name": "..." }] }` and deletes
 nothing. Repeat the request with `?force=true` to delete anyway.
 

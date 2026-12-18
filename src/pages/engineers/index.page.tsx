@@ -62,7 +62,7 @@ export default function EngineersPage() {
   const handleDelete = async (engineer: Engineer) => {
     if (
       !window.confirm(
-        `Delete ${engineer.name}? This permanently removes them and their overrides.`
+        `Delete ${engineer.name}? This permanently removes them. Their overrides and past schedules stay.`
       )
     )
       return

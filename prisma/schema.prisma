@@ -20,10 +20,8 @@ model Engineer {
   active        Boolean  @default(true)
   createdAt     DateTime @default(now())
 
-  memberships          RotationMember[]
-  teamMemberships      TeamMember[]
-  replacementOverrides Override[]       @relation("ReplacementEngineer")
-  originalOverrides    Override[]       @relation("OriginalEngineer")
+  memberships     RotationMember[]
+  teamMemberships TeamMember[]
 }
 
 // A named group of engineers (e.g. "Frontend"), independent of any rotation —
@@ -105,23 +103,25 @@ model RotationMembership {
 }
 
 model Override {
-  id                    String   @id @default(cuid())
-  rotationId            String
+  id                      String   @id @default(cuid())
+  rotationId              String
   // Inclusive date range this override covers.
-  startDate             DateTime
-  endDate               DateTime
-  replacementEngineerId String
+  startDate               DateTime
+  endDate                 DateTime
+  // The engineer ids have no foreign key and the names are snapshots, so an
+  // override survives its engineer being deleted.
+  replacementEngineerId   String
+  replacementEngineerName String
   // Snapshot of who the base rotation had on-call when the override was created.
-  originalEngineerId    String?
-  reason                String?
-  createdByEmail        String
+  originalEngineerId      String?
+  originalEngineerName    String?
+  reason                  String?
+  createdByEmail          String
   // Links the two reciprocal rows produced by a shift swap.
-  swapGroupId           String?
-  createdAt             DateTime @default(now())
+  swapGroupId             String?
+  createdAt               DateTime @default(now())
 
-  rotation            Rotation  @relation(fields: [rotationId], references: [id], onDelete: Cascade)
-  replacementEngineer Engineer  @relation("ReplacementEngineer", fields: [replacementEngineerId], references: [id])
-  originalEngineer    Engineer? @relation("OriginalEngineer", fields: [originalEngineerId], references: [id])
+  rotation Rotation @relation(fields: [rotationId], references: [id], onDelete: Cascade)
 
   @@index([rotationId, startDate, endDate])
   @@index([swapGroupId])

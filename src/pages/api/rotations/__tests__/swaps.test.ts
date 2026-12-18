@@ -12,6 +12,9 @@ jest.mock("lib/db", () => ({
     override: {
       findMany: jest.fn(),
     },
+    engineer: {
+      findMany: jest.fn(),
+    },
     $transaction: jest.fn(),
   },
 }))
@@ -28,6 +31,7 @@ const mockGetSessionUser = getSessionUser as jest.Mock
 const mockRotationFindUnique = prisma.rotation.findUnique as jest.Mock
 const mockVersionFindMany = prisma.rotationMembership.findMany as jest.Mock
 const mockOverrideFindMany = prisma.override.findMany as jest.Mock
+const mockEngineerFindMany = prisma.engineer.findMany as jest.Mock
 const mockTransaction = prisma.$transaction as jest.Mock
 
 const TEAM_USER = {
@@ -84,6 +88,11 @@ beforeEach(() => {
   mockGetSessionUser.mockResolvedValue(TEAM_USER)
   mockRotationFindUnique.mockResolvedValue(ROTATION)
   mockVersionFindMany.mockResolvedValue(VERSIONS)
+  mockEngineerFindMany.mockResolvedValue([
+    { id: "eng-a", name: "A" },
+    { id: "eng-b", name: "B" },
+    { id: "eng-c", name: "C" },
+  ])
   mockOverrideFindMany.mockResolvedValue([])
   mockTransaction.mockResolvedValue([
     {
@@ -133,6 +142,57 @@ describe("/api/rotations/[id]/swaps", () => {
     expect(res._getStatusCode()).toBe(201)
     expect(mockTransaction).toHaveBeenCalledTimes(1)
     expect(res._getJSONData() as any).toHaveLength(2)
+  })
+
+  it("stores each side's names on the two overrides", async () => {
+    const txOverrideCreate = jest.fn().mockResolvedValue({
+      id: "ov",
+      rotationId: "rotation-1",
+      startDate: new Date(ANCHOR),
+      endDate: new Date(ANCHOR),
+      createdAt: new Date(),
+    })
+    mockTransaction.mockImplementation((callback) =>
+      callback({
+        override: { create: txOverrideCreate },
+        event: { create: jest.fn() },
+      })
+    )
+
+    const { req, res } = buildReq({
+      engineerAId: "eng-a",
+      engineerBId: "eng-b",
+      dateA: ANCHOR,
+      dateB: addDays(ANCHOR, 7),
+    })
+    await handler(req, res)
+
+    expect(res._getStatusCode()).toBe(201)
+    expect(txOverrideCreate.mock.calls.map(([arg]) => arg.data)).toEqual([
+      expect.objectContaining({
+        replacementEngineerName: "B",
+        originalEngineerName: "A",
+      }),
+      expect.objectContaining({
+        replacementEngineerName: "A",
+        originalEngineerName: "B",
+      }),
+    ])
+  })
+
+  it("400s when an engineer no longer exists", async () => {
+    mockEngineerFindMany.mockResolvedValue([{ id: "eng-a", name: "A" }])
+
+    const { req, res } = buildReq({
+      engineerAId: "eng-a",
+      engineerBId: "eng-b",
+      dateA: ANCHOR,
+      dateB: addDays(ANCHOR, 7),
+    })
+    await handler(req, res)
+
+    expect(res._getStatusCode()).toBe(400)
+    expect(mockTransaction).not.toHaveBeenCalled()
   })
 
   it("400s when the named engineer is not effectively on call for that shift", async () => {

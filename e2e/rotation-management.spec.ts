@@ -291,6 +291,36 @@ test.describe("rotation management", () => {
     ).toBeVisible()
   })
 
+  test("shows a deleted engineer's name on an override they covered", async ({
+    page,
+  }) => {
+    await mockRotationPage(page, {
+      members: [memberFor("e1", 0)],
+      overrides: [
+        {
+          id: "ov-gone",
+          rotationId: "rot-1",
+          startDate: "2026-01-12T00:00:00.000Z",
+          endDate: "2026-01-18T00:00:00.000Z",
+          replacementEngineerId: "e-gone",
+          replacementEngineerName: "Margaret Hamilton",
+          originalEngineerId: "e1",
+          originalEngineerName: "Ada Lovelace",
+          reason: null,
+          createdByEmail: "ada@artsymail.com",
+          swapGroupId: null,
+          createdAt: "2026-01-10T00:00:00.000Z",
+        },
+      ],
+    })
+
+    await page.goto("/rotations/rot-1")
+
+    await expect(
+      page.getByText("Covered by Deleted engineer (Margaret Hamilton)")
+    ).toBeVisible()
+  })
+
   test("removes an override", async ({ page }) => {
     await mockRotationPage(page, {
       members: [],

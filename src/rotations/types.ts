@@ -99,14 +99,15 @@ export interface Override {
   startDate: string
   endDate: string
   replacementEngineerId: string
+  /** The replacement's name when the override was made; survives deleting them. */
+  replacementEngineerName: string
   originalEngineerId: string | null
+  originalEngineerName: string | null
   reason: string | null
   createdByEmail: string
   /** Links the two reciprocal rows produced by a shift swap. */
   swapGroupId: string | null
   createdAt: string
-  /** Optionally populated by the API for convenience. */
-  replacementEngineer?: Engineer
 }
 
 // ---------------------------------------------------------------------------

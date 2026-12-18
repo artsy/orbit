@@ -17,6 +17,7 @@ import {
   serializeRotation,
 } from "utils/api/serialize"
 import { recordEvent } from "utils/api/events"
+import { engineerNames } from "utils/api/engineers"
 import { CreateSwapBody, Override } from "rotations/types"
 
 export default async function handler(
@@ -90,6 +91,16 @@ export default async function handler(
 
   const [overrideForA, overrideForB] = result.overrides
 
+  const names = await engineerNames(prisma, [
+    body.engineerAId,
+    body.engineerBId,
+  ])
+  const nameA = names.get(body.engineerAId)
+  const nameB = names.get(body.engineerBId)
+  if (!nameA || !nameB) {
+    return sendError(res, 400, "engineerAId and engineerBId must be engineers")
+  }
+
   const created = await prisma.$transaction(async (tx) => {
     const createdA = await tx.override.create({
       data: {
@@ -97,12 +108,13 @@ export default async function handler(
         startDate: new Date(overrideForA.startDate),
         endDate: new Date(overrideForA.endDate),
         replacementEngineerId: overrideForA.replacementEngineerId,
+        replacementEngineerName: nameB,
         originalEngineerId: overrideForA.originalEngineerId ?? null,
+        originalEngineerName: nameA,
         reason: body.reason ?? null,
         swapGroupId,
         createdByEmail: user.email as string,
       },
-      include: { replacementEngineer: true },
     })
 
     const createdB = await tx.override.create({
@@ -111,24 +123,19 @@ export default async function handler(
         startDate: new Date(overrideForB.startDate),
         endDate: new Date(overrideForB.endDate),
         replacementEngineerId: overrideForB.replacementEngineerId,
+        replacementEngineerName: nameA,
         originalEngineerId: overrideForB.originalEngineerId ?? null,
+        originalEngineerName: nameB,
         reason: body.reason ?? null,
         swapGroupId,
         createdByEmail: user.email as string,
       },
-      include: { replacementEngineer: true },
     })
-
-    // Each override's replacement is the other side of the swap.
-    const engineerA = createdB.replacementEngineer
-    const engineerB = createdA.replacementEngineer
 
     await recordEvent(tx, {
       action: "swap.created",
       actorEmail: user.email as string,
-      summary: `Swapped shifts between ${
-        engineerA?.name ?? body.engineerAId
-      } and ${engineerB?.name ?? body.engineerBId} on "${rotation.name}"`,
+      summary: `Swapped shifts between ${nameA} and ${nameB} on "${rotation.name}"`,
       rotationId: rotation.id,
       rotationName: rotation.name,
     })

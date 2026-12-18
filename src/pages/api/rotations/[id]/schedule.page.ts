@@ -63,7 +63,6 @@ export default async function handler(
       // tiebreak is "most recently created wins" — without an explicit order
       // here that's at the mercy of Postgres's row order.
       orderBy: { createdAt: "asc" },
-      include: { replacementEngineer: true },
     }),
   ])
 

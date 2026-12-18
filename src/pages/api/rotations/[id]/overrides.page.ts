@@ -10,6 +10,7 @@ import {
 } from "utils/api/handler"
 import { serializeOverride } from "utils/api/serialize"
 import { recordEvent } from "utils/api/events"
+import { engineerNames } from "utils/api/engineers"
 import { CreateOverrideBody, Override } from "rotations/types"
 
 export default async function handler(
@@ -32,7 +33,6 @@ export default async function handler(
 
       const overrides = await prisma.override.findMany({
         where: { rotationId },
-        include: { replacementEngineer: true },
         orderBy: { startDate: "asc" },
       })
       return res.status(200).json(overrides.map(serializeOverride))
@@ -71,25 +71,35 @@ export default async function handler(
         )
       }
 
+      const names = await engineerNames(prisma, [
+        body.replacementEngineerId,
+        body.originalEngineerId,
+      ])
+      const replacementEngineerName = names.get(body.replacementEngineerId)
+      if (!replacementEngineerName) {
+        return sendError(res, 400, "replacementEngineerId must be an engineer")
+      }
+
       const override = await prisma.override.create({
         data: {
           rotationId,
           startDate,
           endDate,
           replacementEngineerId: body.replacementEngineerId,
+          replacementEngineerName,
           originalEngineerId: body.originalEngineerId ?? null,
+          originalEngineerName: body.originalEngineerId
+            ? (names.get(body.originalEngineerId) ?? null)
+            : null,
           reason: body.reason ?? null,
           swapGroupId: body.swapGroupId ?? null,
           createdByEmail: user.email as string,
         },
-        include: { replacementEngineer: true },
       })
       await recordEvent(prisma, {
         action: "override.created",
         actorEmail: user.email as string,
-        summary: `Added override for ${
-          override.replacementEngineer?.name ?? override.replacementEngineerId
-        } on "${rotation.name}"`,
+        summary: `Added override for ${override.replacementEngineerName} on "${rotation.name}"`,
         rotationId: rotation.id,
         rotationName: rotation.name,
       })

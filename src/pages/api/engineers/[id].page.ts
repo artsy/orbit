@@ -81,16 +81,10 @@ export default async function handler(
         }
       }
 
-      // Hard delete. Remove dependent rows first to avoid FK violations:
-      // overrides this engineer covers are dropped, the originalEngineer
-      // snapshot is nulled where it pointed at them, and their rotation and
-      // team memberships are removed.
+      // Hard delete. Memberships go with the engineer; overrides and swaps
+      // stay, since they keep the engineer's name and no longer reference the
+      // row.
       const engineer = await prisma.$transaction(async (tx) => {
-        await tx.override.deleteMany({ where: { replacementEngineerId: id } })
-        await tx.override.updateMany({
-          where: { originalEngineerId: id },
-          data: { originalEngineerId: null },
-        })
         const rotations = await scheduledRotationsOf(tx, id)
         await tx.rotationMember.deleteMany({ where: { engineerId: id } })
         for (const rotation of rotations) {

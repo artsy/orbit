@@ -97,23 +97,20 @@ export function serializeMembership(
   }
 }
 
-export function serializeOverride(
-  override: PrismaOverride & { replacementEngineer?: PrismaEngineer }
-): Override {
+export function serializeOverride(override: PrismaOverride): Override {
   return {
     id: override.id,
     rotationId: override.rotationId,
     startDate: override.startDate.toISOString(),
     endDate: override.endDate.toISOString(),
     replacementEngineerId: override.replacementEngineerId,
+    replacementEngineerName: override.replacementEngineerName,
     originalEngineerId: override.originalEngineerId,
+    originalEngineerName: override.originalEngineerName,
     reason: override.reason,
     createdByEmail: override.createdByEmail,
     swapGroupId: override.swapGroupId,
     createdAt: override.createdAt.toISOString(),
-    replacementEngineer: override.replacementEngineer
-      ? serializeEngineer(override.replacementEngineer)
-      : undefined,
   }
 }
 

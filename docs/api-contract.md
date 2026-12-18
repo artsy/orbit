@@ -22,7 +22,7 @@ on missing resource `404 { error }`.
 | GET | `/api/engineers` | — | `Engineer[]` |
 | POST | `/api/engineers` | `CreateEngineerBody` | `Engineer` (201) |
 | PATCH | `/api/engineers/[id]` | `UpdateEngineerBody` | `Engineer` |
-| DELETE | `/api/engineers/[id]` | — | `Engineer` (hard-deletes; also removes their memberships and covering overrides). Returns `409` with `DeleteEngineerConflict` when a rotation's membership history lists them; add `?force=true` to delete anyway. Past schedules keep showing them as a deleted engineer. |
+| DELETE | `/api/engineers/[id]` | — | `Engineer` (hard-deletes; removes their team and rotation memberships, but keeps the overrides and swaps they were part of). Returns `409` with `DeleteEngineerConflict` when a rotation's membership history or an override involves them; add `?force=true` to delete anyway. Past schedules keep showing them as a deleted engineer. |
 
 An `Engineer` has an optional `slackUserId` (the Slack user ID, for bot
 `@mentions` — stable across handle changes) and an `active` flag (inactive
@@ -112,6 +112,12 @@ recompute the base schedule), and `entries`.
 
 `UpdateOverrideBody` accepts any of `startDate`, `endDate`,
 `replacementEngineerId`, `reason` — only the provided fields change.
+
+An `Override` carries `replacementEngineerName` and `originalEngineerName`, the
+names its engineers had when it was made (or when the replacement last changed).
+The engineer ids are not foreign keys, so an override outlives its engineers.
+`POST` and `PATCH` return `400` when `replacementEngineerId` is not an existing
+engineer, and a swap returns `400` when either engineer does not exist.
 
 ## Swaps — domain `overrides`
 
