@@ -88,8 +88,32 @@ export default async function handler(
       },
     },
   })
-  const engineerById = new Map<string, Engineer>(
-    engineers.map((engineer) => [engineer.id, serializeEngineer(engineer)])
+  // A deleted engineer can still hold the period in progress, so fall back to
+  // the name the version or override kept, as RotationSchedule does.
+  const engineerById = new Map<string, Engineer>()
+  const addDeleted = (id: string, name: string, createdAt: string) =>
+    engineerById.set(id, {
+      id,
+      name: `Deleted engineer (${name})`,
+      email: "",
+      slackUserId: null,
+      active: false,
+      createdAt,
+    })
+  serializedVersions.forEach((version) =>
+    version.entries.forEach(({ engineerId, name }) =>
+      addDeleted(engineerId, name, version.createdAt)
+    )
+  )
+  serializedOverrides.forEach((override) =>
+    addDeleted(
+      override.replacementEngineerId,
+      override.replacementEngineerName,
+      override.createdAt
+    )
+  )
+  engineers.forEach((engineer) =>
+    engineerById.set(engineer.id, serializeEngineer(engineer))
   )
 
   const toSlot = (entry: ScheduleEntry | undefined): OnCallSlot | null =>

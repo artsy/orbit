@@ -46,7 +46,10 @@ fields present in the body change.
 and next** (overrides/swaps applied), so callers don't have to fetch the full
 schedule and do the date math. `OnCallResponse` is
 `{ current: OnCallSlot | null, next: OnCallSlot | null }`, where `OnCallSlot` is
-`{ engineer: Engineer | null, periodStart, periodEnd }` (ISO dates).
+`{ engineer: Engineer | null, periodStart, periodEnd }` (ISO dates). If the
+engineer holding a slot has been deleted, `engineer` keeps their id with the
+name `Deleted engineer (<name>)`, an empty `email`, a null `slackUserId` and
+`active: false`.
 
 `POST /api/rotations/[id]/claim` hands the next turn of a `turn` rotation to the
 next active member in order and advances `nextPosition`. It needs the `claim`
