@@ -139,6 +139,7 @@ test.describe("engineers", () => {
 
     await expect(page.getByTestId("engineer-row-e2")).toHaveCount(0)
     expect(messages).toHaveLength(2)
+    expect(messages[0]).toContain("removed from their current rotations")
     expect(messages[1]).toContain("schedule history of Platform on-call")
     expect(messages[1]).toContain("Delete anyway?")
     expect(deleteUrls.map((url) => url.includes("force=true"))).toEqual([

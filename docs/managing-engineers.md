@@ -75,7 +75,7 @@ memberships. Overrides and swaps they were part of stay in place, and keep
 showing the name they had (an override stores the names of its engineers).
 
 **In the UI:** on **`/engineers`**, click **Delete** next to the person (you'll
-be asked to confirm).
+be asked to confirm; the dialog says they leave their current rotations).
 
 If the engineer appears in the schedule history or the overrides of any
 rotation, the app warns you which rotations list them and asks **Delete
