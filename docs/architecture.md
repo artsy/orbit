@@ -48,7 +48,8 @@ Relay/Metaphysics layer.
   `entries` (`{ engineerId, name }` for the active engineers, in order). `entries`
   is a snapshot with no foreign key to `Engineer`, so history survives an engineer
   being deleted. A rotation's first version applies from its `anchorDate`; later
-  versions apply from the end of the period in progress when the list changed.
+  versions apply from the end of the period in progress when the list changed,
+  and replace any version dated after that.
   `PUT /api/rotations/[id]/members` and an engineer's `active` flag changing each
   write a version (`recordMembershipVersion` in `src/utils/api/membership.ts`).
   `RotationMember` stays the editable current list.

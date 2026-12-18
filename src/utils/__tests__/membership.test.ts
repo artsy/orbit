@@ -8,12 +8,14 @@ import {
 const mockMemberFindMany = jest.fn()
 const mockVersionFindMany = jest.fn()
 const mockVersionUpsert = jest.fn()
+const mockVersionDeleteMany = jest.fn()
 
 const client = {
   rotationMember: { findMany: mockMemberFindMany },
   rotationMembership: {
     findMany: mockVersionFindMany,
     upsert: mockVersionUpsert,
+    deleteMany: mockVersionDeleteMany,
   },
 } as unknown as Prisma.TransactionClient
 
@@ -129,6 +131,31 @@ describe("recordMembershipVersion", () => {
         },
         // eng-c is next up in period 2 and sits at index 3, so (2 + 1) % 4.
         create: expect.objectContaining({ effectiveFrom, indexOffset: 1 }),
+      })
+    )
+  })
+
+  it("drops a version queued after the new one, so it can't undo the change", async () => {
+    // The anchor version is queued in the future; this edit starts sooner.
+    mockVersionFindMany.mockResolvedValue([version(["eng-a", "eng-b"])])
+    mockMemberFindMany.mockResolvedValue([
+      member("eng-c", 0),
+      member("eng-d", 1),
+    ])
+
+    await recordMembershipVersion(
+      client,
+      ROTATION,
+      new Date("2025-12-10T12:00:00.000Z")
+    )
+
+    const effectiveFrom = new Date("2025-12-15T00:00:00.000Z")
+    expect(mockVersionDeleteMany).toHaveBeenCalledWith({
+      where: { rotationId: "rotation-1", effectiveFrom: { gt: effectiveFrom } },
+    })
+    expect(mockVersionUpsert).toHaveBeenCalledWith(
+      expect.objectContaining({
+        create: expect.objectContaining({ effectiveFrom }),
       })
     )
   })

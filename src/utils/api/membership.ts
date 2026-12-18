@@ -38,6 +38,14 @@ export async function recordMembershipVersion(
     name: member.engineer.name,
   }))
 
+  // A version queued for later (the anchor of a rotation that hasn't started)
+  // would otherwise take over again from its date and undo this change.
+  await client.rotationMembership.deleteMany({
+    where: {
+      rotationId: rotation.id,
+      effectiveFrom: { gt: new Date(effectiveFrom) },
+    },
+  })
   await client.rotationMembership.upsert({
     where: {
       rotationId_effectiveFrom: {

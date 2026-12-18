@@ -159,7 +159,9 @@ of A, B, C with B on call puts C next, then D, then A. If you remove the enginee
 who was next up, the next engineer after them in the old order takes the slot.
 
 The very first list on a new rotation applies from its anchor date, since there
-is nothing earlier to keep. Rotations created before membership versions existed
+is nothing earlier to keep. A change made before a rotation's anchor date
+applies from the end of the period in progress and replaces that first list, so
+the rotation starts with the latest order. Rotations created before membership versions existed
 start with one version made from their list at the time of the upgrade, so
 earlier edits are not reflected in their past weeks.
 
