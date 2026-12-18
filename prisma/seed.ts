@@ -24,6 +24,7 @@ async function main() {
   // --- Clear existing data, FK-safe order -----------------------------------
   await prisma.event.deleteMany()
   await prisma.override.deleteMany()
+  await prisma.rotationMembership.deleteMany()
   await prisma.rotationMember.deleteMany()
   await prisma.rotation.deleteMany()
   await prisma.engineer.deleteMany()
@@ -71,6 +72,14 @@ async function main() {
       engineerId: engineer.id,
       position,
     })),
+  })
+
+  await prisma.rotationMembership.create({
+    data: {
+      rotationId: rotation.id,
+      effectiveFrom: rotation.anchorDate,
+      entries: engineers.map(({ id, name }) => ({ engineerId: id, name })),
+    },
   })
 
   const [ada, grace, alan, katherine, margaret] = engineers
@@ -185,6 +194,16 @@ async function main() {
       engineerId: engineer.id,
       position,
     })),
+  })
+  await prisma.rotationMembership.create({
+    data: {
+      rotationId: releaseRotation.id,
+      effectiveFrom: releaseRotation.anchorDate,
+      entries: releaseCaptains.map(({ id, name }) => ({
+        engineerId: id,
+        name,
+      })),
+    },
   })
 
   console.log("Seed complete:")

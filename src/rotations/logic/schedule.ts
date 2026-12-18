@@ -14,6 +14,7 @@ import {
   Override,
   Rotation,
   RotationMember,
+  RotationMembershipVersion,
   ScheduleEntry,
 } from "rotations/types"
 
@@ -105,6 +106,89 @@ export function getPeriodBounds(
   const periodStart = periodStartInstant(rotation, periodIndex)
   const periodEnd = periodStartInstant(rotation, periodIndex + 1)
   return { periodIndex, periodStart, periodEnd }
+}
+
+/**
+ * The membership version in force at `date`: the latest one effective by then.
+ * A date before the first version uses the first, so periods before the
+ * anchor still resolve. `null` when there are no versions.
+ */
+export function versionInForce(
+  versions: RotationMembershipVersion[],
+  date: Date
+): RotationMembershipVersion | null {
+  const sorted = [...versions].sort(
+    (a, b) =>
+      parseISO(a.effectiveFrom).getTime() - parseISO(b.effectiveFrom).getTime()
+  )
+  const inForce = sorted.filter(
+    (version) => parseISO(version.effectiveFrom).getTime() <= date.getTime()
+  )
+  return inForce[inForce.length - 1] ?? sorted[0] ?? null
+}
+
+function engineerIdForPeriod(
+  version: RotationMembershipVersion,
+  periodIndex: number
+): string | null {
+  if (version.entries.length === 0) return null
+  const index = nonNegativeMod(
+    periodIndex + version.indexOffset,
+    version.entries.length
+  )
+  return version.entries[index].engineerId
+}
+
+/**
+ * Where a new membership version starts and how it lines up with the old one.
+ *
+ * It starts at the end of the period containing `now`, so the period in
+ * progress and everything before it stay as they were. `indexOffset` keeps the
+ * engineer the old version had next up in that slot, or the nearest engineer
+ * after them who is still listed. Before any engineer has been listed there is
+ * nothing to preserve, so the first list applies from the anchor.
+ */
+export function nextVersion(params: {
+  rotation: Rotation
+  versions: RotationMembershipVersion[]
+  engineerIds: string[]
+  now: Date
+}): { effectiveFrom: string; indexOffset: number } {
+  const { rotation, versions, engineerIds, now } = params
+
+  if (!versions.some((version) => version.entries.length > 0)) {
+    return {
+      effectiveFrom: parseISO(rotation.anchorDate).toISOString(),
+      indexOffset: 0,
+    }
+  }
+
+  const { periodIndex, periodEnd } = getPeriodBounds(rotation, now)
+  const effectiveFrom = periodEnd.toISOString()
+  const firstPeriod = periodIndex + 1
+
+  // A version already queued for this boundary is about to be replaced.
+  const settled = versions.filter(
+    (version) => parseISO(version.effectiveFrom).getTime() < periodEnd.getTime()
+  )
+  const old = versionInForce(settled, periodEnd)
+  const nextUpId = old ? engineerIdForPeriod(old, firstPeriod) : null
+  if (!old || !nextUpId || engineerIds.length === 0) {
+    return { effectiveFrom, indexOffset: 0 }
+  }
+
+  const start = old.entries.findIndex((entry) => entry.engineerId === nextUpId)
+  for (let i = 0; i < old.entries.length; i++) {
+    const { engineerId } = old.entries[(start + i) % old.entries.length]
+    const index = engineerIds.indexOf(engineerId)
+    if (index !== -1) {
+      return {
+        effectiveFrom,
+        indexOffset: nonNegativeMod(index - firstPeriod, engineerIds.length),
+      }
+    }
+  }
+  return { effectiveFrom, indexOffset: 0 }
 }
 
 /**

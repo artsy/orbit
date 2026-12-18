@@ -27,7 +27,7 @@ Relay/Metaphysics layer.
 | `src/system/` | RBAC (`Role`, `isPermitted`, `assertPermitted`) and app boot. |
 | `src/components/` | Palette UI — the schedule view and the override/swap forms. |
 | `src/pages/` | Routes: home, `/rotations/[id]`, `/engineers`, `/teams`, `/teams/[id]`, `/events`. |
-| `prisma/schema.prisma` | Data model: `Engineer`, `Rotation`, `RotationMember`, `Override`, `Event`, `Team`, `TeamMember`. |
+| `prisma/schema.prisma` | Data model: `Engineer`, `Rotation`, `RotationMember`, `RotationMembership`, `Override`, `Event`, `Team`, `TeamMember`. |
 
 ## The rotation model
 
@@ -42,6 +42,13 @@ Relay/Metaphysics layer.
   Period boundaries are computed in the rotation's **timezone** (via `@date-fns/tz`),
   so the handoff stays at the same local wall-clock hour across daylight-saving
   changes rather than drifting. Deactivated engineers are skipped.
+- `RotationMembership` rows are an append-only history of a scheduled rotation's
+  on-call order. Each version holds `effectiveFrom`, an `indexOffset`, and
+  `entries` (`{ engineerId, name }` for the active engineers, in order). `entries`
+  is a snapshot with no foreign key to `Engineer`, so history survives an engineer
+  being deleted. A rotation's first version applies from its `anchorDate`; later
+  versions apply from the end of the period in progress when the list changed.
+  `RotationMember` stays the editable current list.
 - An `Override` replaces the base engineer for an inclusive `[startDate, endDate]`
   range. A swap is two overrides sharing a `swapGroupId`.
 - The schedule is **computed on read** (`getScheduleForRange`) — overrides are

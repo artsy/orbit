@@ -12,6 +12,7 @@ import type {
   Event as PrismaEvent,
   Override as PrismaOverride,
   Rotation as PrismaRotation,
+  RotationMembership as PrismaRotationMembership,
   RotationMember as PrismaRotationMember,
   Team as PrismaTeam,
   TeamMember as PrismaTeamMember,
@@ -20,10 +21,12 @@ import type {
 import {
   Engineer,
   EventLogEntry,
+  MembershipEntry,
   Override,
   Rotation,
   RotationKind,
   RotationMember,
+  RotationMembershipVersion,
   Team,
   TeamMember,
 } from "rotations/types"
@@ -62,6 +65,35 @@ export function serializeMember(
     engineerId: member.engineerId,
     position: member.position,
     engineer: member.engineer ? serializeEngineer(member.engineer) : undefined,
+  }
+}
+
+function isMembershipEntry(value: unknown): value is MembershipEntry {
+  if (typeof value !== "object" || value === null) return false
+  return (
+    "engineerId" in value &&
+    typeof value.engineerId === "string" &&
+    "name" in value &&
+    typeof value.name === "string"
+  )
+}
+
+export function serializeMembership(
+  version: PrismaRotationMembership
+): RotationMembershipVersion {
+  return {
+    id: version.id,
+    rotationId: version.rotationId,
+    effectiveFrom: version.effectiveFrom.toISOString(),
+    indexOffset: version.indexOffset,
+    entries: Array.isArray(version.entries)
+      ? version.entries.flatMap((entry) =>
+          isMembershipEntry(entry)
+            ? [{ engineerId: entry.engineerId, name: entry.name }]
+            : []
+        )
+      : [],
+    createdAt: version.createdAt.toISOString(),
   }
 }
 

@@ -1,6 +1,11 @@
 import { addDays, parseISO } from "date-fns"
 
-import { Override, Rotation, RotationMember } from "rotations/types"
+import {
+  Override,
+  Rotation,
+  RotationMember,
+  RotationMembershipVersion,
+} from "rotations/types"
 
 import {
   applyOverrides,
@@ -10,6 +15,8 @@ import {
   getPeriodBounds,
   getScheduleForRange,
   isSwapGroupCurrent,
+  nextVersion,
+  versionInForce,
 } from "../schedule"
 import { upcomingShiftsFor } from "../shifts"
 
@@ -846,5 +853,149 @@ describe("timezone correctness", () => {
     expect(localStart.getHours()).toBe(9)
     // And it is the 2026-03-08 handoff.
     expect(localStart.getDate()).toBe(8)
+  })
+})
+
+// ---------------------------------------------------------------------------
+// Membership versions
+// ---------------------------------------------------------------------------
+
+function makeVersion(
+  engineerIds: string[],
+  overrides: Partial<RotationMembershipVersion> = {}
+): RotationMembershipVersion {
+  return {
+    id: `version-${overrides.effectiveFrom ?? ANCHOR}`,
+    rotationId: "rotation-1",
+    effectiveFrom: ANCHOR,
+    indexOffset: 0,
+    entries: engineerIds.map((engineerId) => ({
+      engineerId,
+      name: engineerId,
+    })),
+    createdAt: ANCHOR,
+    ...overrides,
+  }
+}
+
+describe("versionInForce", () => {
+  const first = makeVersion(["eng-a"])
+  const second = makeVersion(["eng-b"], {
+    effectiveFrom: "2026-02-02T00:00:00.000Z",
+  })
+
+  it("returns null without versions", () => {
+    expect(versionInForce([], ANCHOR_DATE)).toBeNull()
+  })
+
+  it("picks the latest version effective by the date", () => {
+    expect(
+      versionInForce([second, first], new Date("2026-02-01T00:00:00Z"))
+    ).toBe(first)
+    expect(
+      versionInForce([second, first], new Date("2026-02-02T00:00:00Z"))
+    ).toBe(second)
+  })
+
+  it("uses the first version for dates before it", () => {
+    expect(versionInForce([first, second], addDays(ANCHOR_DATE, -30))).toBe(
+      first
+    )
+  })
+})
+
+describe("nextVersion", () => {
+  const rotation = makeRotation()
+  // Period 1 (Jan 12 to Jan 19). Under [a, b, c], period 2 belongs to eng-c.
+  const now = new Date("2026-01-14T12:00:00Z")
+  const boundary = "2026-01-19T00:00:00.000Z"
+  const current = makeVersion(["eng-a", "eng-b", "eng-c"])
+
+  it("applies the first list from the anchor when nobody was listed before", () => {
+    const params = { rotation, engineerIds: ["eng-a"], now }
+    expect(nextVersion({ ...params, versions: [] })).toEqual({
+      effectiveFrom: ANCHOR,
+      indexOffset: 0,
+    })
+    expect(nextVersion({ ...params, versions: [makeVersion([])] })).toEqual({
+      effectiveFrom: ANCHOR,
+      indexOffset: 0,
+    })
+  })
+
+  it("starts at the end of the current period", () => {
+    const { effectiveFrom } = nextVersion({
+      rotation,
+      versions: [current],
+      engineerIds: ["eng-a", "eng-b", "eng-c", "eng-d"],
+      now,
+    })
+    expect(effectiveFrom).toBe(boundary)
+  })
+
+  it("keeps the engineer who was next up next", () => {
+    // [d, a, b, c]: eng-c sits at index 3, period 2 needs it there.
+    expect(
+      nextVersion({
+        rotation,
+        versions: [current],
+        engineerIds: ["eng-d", "eng-a", "eng-b", "eng-c"],
+        now,
+      }).indexOffset
+    ).toBe(1)
+  })
+
+  it("keeps the next-up engineer when the list is reordered", () => {
+    // Period 2 must still be eng-c, now at index 1: (2 + indexOffset) % 3 = 1.
+    expect(
+      nextVersion({
+        rotation,
+        versions: [current],
+        engineerIds: ["eng-a", "eng-c", "eng-b"],
+        now,
+      }).indexOffset
+    ).toBe(2)
+  })
+
+  it("hands the turn to the nearest later engineer when the next-up one leaves", () => {
+    // eng-c leaves; the old order continues with eng-a, now at index 0.
+    expect(
+      nextVersion({
+        rotation,
+        versions: [current],
+        engineerIds: ["eng-a", "eng-b"],
+        now,
+      }).indexOffset
+    ).toBe(0)
+    // eng-c leaves from [a, b, c]; eng-a is at index 1 in [b, a].
+    expect(
+      nextVersion({
+        rotation,
+        versions: [current],
+        engineerIds: ["eng-b", "eng-a"],
+        now,
+      }).indexOffset
+    ).toBe(1)
+  })
+
+  it("ignores a version already queued for the same boundary", () => {
+    const queued = makeVersion(["eng-x", "eng-y"], {
+      effectiveFrom: boundary,
+      indexOffset: 1,
+    })
+    const params = {
+      rotation,
+      engineerIds: ["eng-d", "eng-a", "eng-b", "eng-c"],
+      now,
+    }
+    expect(nextVersion({ ...params, versions: [current, queued] })).toEqual(
+      nextVersion({ ...params, versions: [current] })
+    )
+  })
+
+  it("uses index offset 0 when everyone is removed", () => {
+    expect(
+      nextVersion({ rotation, versions: [current], engineerIds: [], now })
+    ).toEqual({ effectiveFrom: boundary, indexOffset: 0 })
   })
 })
