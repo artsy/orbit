@@ -34,7 +34,7 @@ test.describe("create rotation", () => {
       r.fulfill({ json: [] })
     )
     await page.route("**/api/rotations/rot-new/schedule**", (r) =>
-      r.fulfill({ json: { rotation: newRotation, members: [], entries: [] } })
+      r.fulfill({ json: { rotation: newRotation, versions: [], entries: [] } })
     )
     await page.route("**/api/engineers", (r) => r.fulfill({ json: [] }))
 

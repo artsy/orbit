@@ -10,7 +10,7 @@ import {
   sendError,
 } from "utils/api/handler"
 import {
-  serializeMember,
+  serializeMembership,
   serializeOverride,
   serializeRotation,
 } from "utils/api/serialize"
@@ -48,11 +48,10 @@ export default async function handler(
     return sendError(res, 400, "turn-based rotation has no schedule")
   }
 
-  const [members, overrides] = await Promise.all([
-    prisma.rotationMember.findMany({
+  const [versions, overrides] = await Promise.all([
+    prisma.rotationMembership.findMany({
       where: { rotationId },
-      orderBy: { position: "asc" },
-      include: { engineer: true },
+      orderBy: { effectiveFrom: "asc" },
     }),
     prisma.override.findMany({
       where: {
@@ -69,12 +68,12 @@ export default async function handler(
   ])
 
   const serializedRotation = serializeRotation(rotation)
-  const serializedMembers = members.map(serializeMember)
+  const serializedVersions = versions.map(serializeMembership)
   const serializedOverrides = overrides.map(serializeOverride)
 
   const entries = getScheduleForRange(
     serializedRotation,
-    serializedMembers,
+    serializedVersions,
     serializedOverrides,
     rangeStart,
     rangeEnd
@@ -82,7 +81,7 @@ export default async function handler(
 
   return res.status(200).json({
     rotation: serializedRotation,
-    members: serializedMembers,
+    versions: serializedVersions,
     entries,
   })
 }

@@ -32,7 +32,7 @@ const engineers = [
 // A schedule whose single period always contains "now", assigned to `engineerId`.
 const alwaysOnCall = (rot: ReturnType<typeof rotation>, engineerId: string) => ({
   rotation: rot,
-  members: [],
+  versions: [],
   entries: [
     {
       periodIndex: 0,

@@ -6,7 +6,7 @@ jest.mock("lib/db", () => ({
     rotation: {
       findUnique: jest.fn(),
     },
-    rotationMember: {
+    rotationMembership: {
       findMany: jest.fn(),
     },
     override: {
@@ -25,7 +25,7 @@ import handler from "../[id]/schedule.page"
 
 const mockGetSessionUser = getSessionUser as jest.Mock
 const mockRotationFindUnique = prisma.rotation.findUnique as jest.Mock
-const mockMemberFindMany = prisma.rotationMember.findMany as jest.Mock
+const mockVersionFindMany = prisma.rotationMembership.findMany as jest.Mock
 const mockOverrideFindMany = prisma.override.findMany as jest.Mock
 
 const TEAM_USER = {
@@ -45,20 +45,13 @@ const ROTATION = {
   createdAt: new Date("2026-01-01T00:00:00.000Z"),
 }
 
-const ENGINEER_A = {
-  id: "eng-a",
-  name: "Engineer A",
-  email: "a@artsy.net",
-  active: true,
-  createdAt: new Date("2026-01-01T00:00:00.000Z"),
-}
-
-const MEMBER = {
-  id: "member-1",
+const VERSION = {
+  id: "version-1",
   rotationId: "rotation-1",
-  engineerId: "eng-a",
-  position: 0,
-  engineer: ENGINEER_A,
+  effectiveFrom: new Date("2026-01-05T00:00:00.000Z"),
+  indexOffset: 0,
+  entries: [{ engineerId: "eng-a", name: "Engineer A" }],
+  createdAt: new Date("2026-01-01T00:00:00.000Z"),
 }
 
 function buildReq(query: Record<string, string>) {
@@ -126,7 +119,7 @@ describe("/api/rotations/[id]/schedule", () => {
   it("returns schedule entries on the happy path", async () => {
     mockGetSessionUser.mockResolvedValue(TEAM_USER)
     mockRotationFindUnique.mockResolvedValue(ROTATION)
-    mockMemberFindMany.mockResolvedValue([MEMBER])
+    mockVersionFindMany.mockResolvedValue([VERSION])
     mockOverrideFindMany.mockResolvedValue([])
 
     const { req, res } = buildReq({
@@ -139,7 +132,7 @@ describe("/api/rotations/[id]/schedule", () => {
     expect(res._getStatusCode()).toBe(200)
     const data = res._getJSONData() as any
     expect(data.rotation.id).toBe("rotation-1")
-    expect(data.members).toHaveLength(1)
+    expect(data.versions).toHaveLength(1)
     expect(data.entries.length).toBeGreaterThan(0)
     expect(data.entries[0].baseEngineerId).toBe("eng-a")
     expect(data.entries[0].effectiveEngineerId).toBe("eng-a")
@@ -159,6 +152,6 @@ describe("/api/rotations/[id]/schedule", () => {
     expect((res._getJSONData() as any).error).toBe(
       "turn-based rotation has no schedule"
     )
-    expect(mockMemberFindMany).not.toHaveBeenCalled()
+    expect(mockVersionFindMany).not.toHaveBeenCalled()
   })
 })

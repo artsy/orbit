@@ -44,6 +44,22 @@ const memberFor = (engineerId: string, position: number) => ({
   engineer: engineersById[engineerId],
 })
 
+// The schedule API returns versions, not members: one version listing the
+// current members covers every test here.
+const versionsFor = (members: ReturnType<typeof memberFor>[]) => [
+  {
+    id: "v-1",
+    rotationId: "rot-1",
+    effectiveFrom: rotation.anchorDate,
+    indexOffset: 0,
+    entries: members.map((m) => ({
+      engineerId: m.engineerId,
+      name: m.engineer.name,
+    })),
+    createdAt: rotation.createdAt,
+  },
+]
+
 async function mockRotationPage(
   page: Page,
   init: {
@@ -62,7 +78,13 @@ async function mockRotationPage(
   await page.route("**/api/rotations/rot-1", (r) => r.fulfill({ json: rotation }))
   await page.route("**/api/engineers", (r) => r.fulfill({ json: engineers }))
   await page.route("**/api/rotations/rot-1/schedule**", (r) =>
-    r.fulfill({ json: { rotation, members: state.members, entries: state.entries } })
+    r.fulfill({
+      json: {
+        rotation,
+        versions: versionsFor(state.members),
+        entries: state.entries,
+      },
+    })
   )
   // The "Add a team" picker calls useTeams() unconditionally; default to none
   // so tests that don't care about Teams don't hit the real API.

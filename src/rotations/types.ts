@@ -130,7 +130,8 @@ export interface ScheduleEntry {
 
 export interface ScheduleResponse {
   rotation: Rotation
-  members: RotationMember[]
+  /** Every membership version, so clients can recompute the base schedule. */
+  versions: RotationMembershipVersion[]
   entries: ScheduleEntry[]
 }
 

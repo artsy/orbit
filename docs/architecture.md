@@ -38,10 +38,11 @@ Relay/Metaphysics layer.
   `description`, and its `timezone` is restricted to `Europe/Berlin`,
   `Europe/London`, or `America/New_York` (see
   [`src/rotations/timezones.ts`](../src/rotations/timezones.ts)).
-- The base on-call engineer for an instant is `members[periodIndex mod memberCount]`.
-  Period boundaries are computed in the rotation's **timezone** (via `@date-fns/tz`),
-  so the handoff stays at the same local wall-clock hour across daylight-saving
-  changes rather than drifting. Deactivated engineers are skipped.
+- The base on-call engineer for an instant is
+  `entries[(periodIndex + indexOffset) mod entryCount]`, using the membership
+  version in force when the period started. Period boundaries are computed in
+  the rotation's **timezone** (via `@date-fns/tz`), so the handoff stays at the
+  same local wall-clock hour across daylight-saving changes rather than drifting.
 - `RotationMembership` rows are an append-only history of a scheduled rotation's
   on-call order. Each version holds `effectiveFrom`, an `indexOffset`, and
   `entries` (`{ engineerId, name }` for the active engineers, in order). `entries`

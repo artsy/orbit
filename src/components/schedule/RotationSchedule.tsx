@@ -249,17 +249,17 @@ export const RotationSchedule: FC<RotationScheduleProps> = ({ rotationId }) => {
       const baselineOverrides = (overrides ?? []).filter(
         (o) => !groupIds.includes(o.id)
       )
-      const scheduleMembers = schedule?.members ?? []
+      const scheduleVersions = schedule?.versions ?? []
       const [first, second] = group
       const entryA = effectiveAssignmentForDate(
         rotation,
-        scheduleMembers,
+        scheduleVersions,
         baselineOverrides,
         parseISO(first.startDate)
       )
       const entryB = effectiveAssignmentForDate(
         rotation,
-        scheduleMembers,
+        scheduleVersions,
         baselineOverrides,
         parseISO(second.startDate)
       )
@@ -282,7 +282,7 @@ export const RotationSchedule: FC<RotationScheduleProps> = ({ rotationId }) => {
       )
       const baselineEntries = getScheduleForRange(
         rotation,
-        scheduleMembers,
+        scheduleVersions,
         baselineOverrides,
         windowStart,
         windowEnd

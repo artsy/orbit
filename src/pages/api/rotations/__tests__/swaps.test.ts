@@ -6,7 +6,7 @@ jest.mock("lib/db", () => ({
     rotation: {
       findUnique: jest.fn(),
     },
-    rotationMember: {
+    rotationMembership: {
       findMany: jest.fn(),
     },
     override: {
@@ -26,7 +26,7 @@ import handler from "../[id]/swaps.page"
 
 const mockGetSessionUser = getSessionUser as jest.Mock
 const mockRotationFindUnique = prisma.rotation.findUnique as jest.Mock
-const mockMemberFindMany = prisma.rotationMember.findMany as jest.Mock
+const mockVersionFindMany = prisma.rotationMembership.findMany as jest.Mock
 const mockOverrideFindMany = prisma.override.findMany as jest.Mock
 const mockTransaction = prisma.$transaction as jest.Mock
 
@@ -50,45 +50,18 @@ const ROTATION = {
 }
 
 // Base order: eng-a (p0), eng-b (p1), eng-c (p2).
-const MEMBERS = [
+const VERSIONS = [
   {
-    id: "m-a",
+    id: "version-1",
     rotationId: "rotation-1",
-    engineerId: "eng-a",
-    position: 0,
-    engineer: {
-      id: "eng-a",
-      name: "A",
-      email: "a@x.com",
-      active: true,
-      createdAt: new Date(),
-    },
-  },
-  {
-    id: "m-b",
-    rotationId: "rotation-1",
-    engineerId: "eng-b",
-    position: 1,
-    engineer: {
-      id: "eng-b",
-      name: "B",
-      email: "b@x.com",
-      active: true,
-      createdAt: new Date(),
-    },
-  },
-  {
-    id: "m-c",
-    rotationId: "rotation-1",
-    engineerId: "eng-c",
-    position: 2,
-    engineer: {
-      id: "eng-c",
-      name: "C",
-      email: "c@x.com",
-      active: true,
-      createdAt: new Date(),
-    },
+    effectiveFrom: new Date(ANCHOR),
+    indexOffset: 0,
+    entries: [
+      { engineerId: "eng-a", name: "A" },
+      { engineerId: "eng-b", name: "B" },
+      { engineerId: "eng-c", name: "C" },
+    ],
+    createdAt: new Date(ANCHOR),
   },
 ]
 
@@ -110,7 +83,7 @@ beforeEach(() => {
   jest.clearAllMocks()
   mockGetSessionUser.mockResolvedValue(TEAM_USER)
   mockRotationFindUnique.mockResolvedValue(ROTATION)
-  mockMemberFindMany.mockResolvedValue(MEMBERS)
+  mockVersionFindMany.mockResolvedValue(VERSIONS)
   mockOverrideFindMany.mockResolvedValue([])
   mockTransaction.mockResolvedValue([
     {

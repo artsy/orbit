@@ -95,9 +95,11 @@ the engineer who was next up keeps the turn (or the nearest later member does).
 |---|---|---|---|
 | GET | `/api/rotations/[id]/schedule` | `start`, `end` (ISO dates) | `ScheduleResponse` |
 
-The `/schedule` handler loads the rotation, its ordered members, and overlapping
-overrides, then delegates to the pure logic module (`src/rotations/logic`) to
-compute `entries`.
+The `/schedule` handler loads the rotation, its membership versions, and
+overlapping overrides, then delegates to the pure logic module
+(`src/rotations/logic`) to compute `entries`. `ScheduleResponse` returns the
+`rotation`, every `RotationMembershipVersion` as `versions` (so clients can
+recompute the base schedule), and `entries`.
 
 ## Overrides — domain `overrides`
 
