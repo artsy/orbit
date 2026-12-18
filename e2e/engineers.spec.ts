@@ -41,9 +41,7 @@ test.describe("engineers", () => {
     await page.getByRole("button", { name: "Add engineer" }).click()
 
     // Appears in the list (exact avoids matching the "Grace Hopper added" toast).
-    await expect(
-      page.getByText("Grace Hopper", { exact: true })
-    ).toBeVisible()
+    await expect(page.getByText("Grace Hopper", { exact: true })).toBeVisible()
   })
 
   test("deletes an engineer", async ({ page }) => {
@@ -76,8 +74,12 @@ test.describe("engineers", () => {
       return route.fallback()
     })
 
-    // The page confirms before deleting; auto-accept the dialog.
-    page.on("dialog", (dialog) => dialog.accept())
+    // The page confirms before deleting; accept the dialog and keep its text.
+    const messages: string[] = []
+    page.on("dialog", (dialog) => {
+      messages.push(dialog.message())
+      return dialog.accept()
+    })
 
     await page.goto("/engineers")
 
@@ -93,100 +95,8 @@ test.describe("engineers", () => {
     await expect(page.getByTestId("engineer-row-e2")).toHaveCount(0)
     await expect(page.getByText("Ada Lovelace", { exact: true })).toBeVisible()
     expect(deletedId).toBe("e2")
-  })
-
-  test("warns before deleting an engineer in a schedule's history", async ({
-    page,
-  }) => {
-    const grace = {
-      id: "e2",
-      name: "Grace Hopper",
-      email: "grace@artsymail.com",
-      active: true,
-      createdAt: "2026-01-01T00:00:00.000Z",
-    }
-    const deleteUrls: string[] = []
-    await page.route("**/api/engineers", (route) =>
-      route.fulfill({ json: [grace] })
-    )
-    await page.route("**/api/engineers/*", (route) => {
-      if (route.request().method() !== "DELETE") return route.fallback()
-      const url = route.request().url()
-      deleteUrls.push(url)
-      if (!url.includes("force=true")) {
-        return route.fulfill({
-          status: 409,
-          json: {
-            error: "Grace Hopper is in the schedule history of Platform on-call.",
-            rotations: [{ id: "rot-1", name: "Platform on-call" }],
-          },
-        })
-      }
-      return route.fulfill({ json: grace })
-    })
-
-    const messages: string[] = []
-    page.on("dialog", (dialog) => {
-      messages.push(dialog.message())
-      return dialog.accept()
-    })
-
-    await page.goto("/engineers")
-    await page
-      .getByTestId("engineer-row-e2")
-      .getByRole("button", { name: "Delete" })
-      .click()
-
-    await expect(page.getByTestId("engineer-row-e2")).toHaveCount(0)
-    expect(messages).toHaveLength(2)
+    expect(messages).toHaveLength(1)
     expect(messages[0]).toContain("removed from their current rotations")
-    expect(messages[1]).toContain("schedule history of Platform on-call")
-    expect(messages[1]).toContain("Delete anyway?")
-    expect(deleteUrls.map((url) => url.includes("force=true"))).toEqual([
-      false,
-      true,
-    ])
-  })
-
-  test("keeps the engineer when the warning is declined", async ({ page }) => {
-    const grace = {
-      id: "e2",
-      name: "Grace Hopper",
-      email: "grace@artsymail.com",
-      active: true,
-      createdAt: "2026-01-01T00:00:00.000Z",
-    }
-    let deleteCalls = 0
-    await page.route("**/api/engineers", (route) =>
-      route.fulfill({ json: [grace] })
-    )
-    await page.route("**/api/engineers/*", (route) => {
-      if (route.request().method() !== "DELETE") return route.fallback()
-      deleteCalls++
-      return route.fulfill({
-        status: 409,
-        json: {
-          error: "Grace Hopper is in the schedule history of Platform on-call.",
-          rotations: [{ id: "rot-1", name: "Platform on-call" }],
-        },
-      })
-    })
-
-    // Accept the first confirm, decline "Delete anyway?".
-    let dialogs = 0
-    page.on("dialog", (dialog) =>
-      ++dialogs === 1 ? dialog.accept() : dialog.dismiss()
-    )
-
-    await page.goto("/engineers")
-    await page
-      .getByTestId("engineer-row-e2")
-      .getByRole("button", { name: "Delete" })
-      .click()
-
-    await expect.poll(() => dialogs).toBe(2)
-    await expect(page.getByTestId("engineer-row-e2")).toBeVisible()
-    expect(deleteCalls).toBe(1)
   })
 
   test("edits an engineer", async ({ page }) => {

@@ -13,18 +13,13 @@ import { recordEvent } from "utils/api/events"
 import {
   recordMembershipVersion,
   recordMembershipVersionsForEngineer,
-  rotationsListing,
   scheduledRotationsOf,
 } from "utils/api/membership"
-import {
-  DeleteEngineerConflict,
-  Engineer,
-  UpdateEngineerBody,
-} from "rotations/types"
+import { Engineer, UpdateEngineerBody } from "rotations/types"
 
 export default async function handler(
   req: NextApiRequest,
-  res: NextApiResponse<Engineer | DeleteEngineerConflict | { error: string }>
+  res: NextApiResponse<Engineer | { error: string }>
 ) {
   const user = await requireUser(req, res)
   if (!user) return
@@ -68,18 +63,6 @@ export default async function handler(
     case "DELETE": {
       const existing = await prisma.engineer.findUnique({ where: { id } })
       if (!existing) return sendError(res, 404, "Engineer not found")
-
-      // Past schedules keep listing a deleted engineer, so ask first.
-      if (req.query.force !== "true") {
-        const rotations = await rotationsListing(prisma, id)
-        if (rotations.length > 0) {
-          const names = rotations.map((rotation) => rotation.name).join(", ")
-          return res.status(409).json({
-            error: `${existing.name} is in the schedule history of ${names}. Deleting keeps that history and shows them as a deleted engineer.`,
-            rotations,
-          })
-        }
-      }
 
       // Hard delete. Memberships go with the engineer; overrides and swaps
       // stay, since they keep the engineer's name and no longer reference the

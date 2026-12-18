@@ -76,29 +76,3 @@ export async function recordMembershipVersionsForEngineer(
     await recordMembershipVersion(client, rotation, now)
   }
 }
-
-/** The rotations whose membership history or overrides involve the engineer. */
-export async function rotationsListing(
-  client: PrismaClient | Prisma.TransactionClient,
-  engineerId: string
-) {
-  const [versions, overrides] = await Promise.all([
-    client.rotationMembership.findMany({
-      where: { entries: { array_contains: [{ engineerId }] } },
-      select: { rotation: { select: { id: true, name: true } } },
-    }),
-    client.override.findMany({
-      where: {
-        OR: [
-          { replacementEngineerId: engineerId },
-          { originalEngineerId: engineerId },
-        ],
-      },
-      select: { rotation: { select: { id: true, name: true } } },
-    }),
-  ])
-  const byId = new Map(
-    [...versions, ...overrides].map(({ rotation }) => [rotation.id, rotation])
-  )
-  return [...byId.values()]
-}

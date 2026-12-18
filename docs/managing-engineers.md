@@ -77,11 +77,9 @@ showing the name they had (an override stores the names of its engineers).
 **In the UI:** on **`/engineers`**, click **Delete** next to the person (you'll
 be asked to confirm; the dialog says they leave their current rotations).
 
-If the engineer appears in the schedule history or the overrides of any
-rotation, the app warns you which rotations list them and asks **Delete
-anyway?** Deleting keeps that history: past weeks and the overrides they
-covered show them as **Deleted engineer (their name)**. From the next period
-on, they're no longer in the rotation's order, as for any removal.
+Past weeks and the overrides they covered show them as **Deleted engineer
+(their name)**. From the next period on, they're no longer in the rotation's
+order, as for any removal.
 
 **Via the API:**
 
@@ -89,10 +87,6 @@ on, they're no longer in the rotation's order, as for any removal.
 curl -X DELETE http://localhost:3000/api/engineers/<engineerId> \
   -H "Cookie: <your-session-cookie>"
 ```
-
-For an engineer in a rotation's history or overrides this returns `409` with
-`{ "error": "...", "rotations": [{ "id": "...", "name": "..." }] }` and deletes
-nothing. Repeat the request with `?force=true` to delete anyway.
 
 ## Create a rotation
 

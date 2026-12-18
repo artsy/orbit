@@ -180,15 +180,6 @@ export interface CreateEngineerBody {
 
 export type UpdateEngineerBody = Partial<CreateEngineerBody>
 
-/**
- * 409 body of `DELETE /api/engineers/[id]` when the engineer appears in a
- * rotation's membership history. Retry with `?force=true` to delete anyway.
- */
-export interface DeleteEngineerConflict {
-  error: string
-  rotations: { id: string; name: string }[]
-}
-
 export interface CreateRotationBody {
   name: string
   cadenceDays?: number
