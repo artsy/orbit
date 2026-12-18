@@ -26,7 +26,7 @@ on missing resource `404 { error }`.
 
 An `Engineer` has an optional `slackUserId` (the Slack user ID, for bot
 `@mentions` — stable across handle changes) and an `active` flag (inactive
-engineers are skipped when computing a rotation's schedule); `CreateEngineerBody`
+engineers drop out of a scheduled rotation's schedule from the next period); `CreateEngineerBody`
 / `UpdateEngineerBody` accept both. `PATCH` applies a partial update — only the
 fields present in the body change.
 
@@ -84,7 +84,7 @@ notes on the rotation's purpose. Both `CreateRotationBody` and
 | Method | Route | Body | Response |
 |---|---|---|---|
 | GET | `/api/rotations/[id]/members` | — | `RotationMember[]` (ordered by `position`, `engineer` populated) |
-| PUT | `/api/rotations/[id]/members` | `SetMembersBody` | `RotationMember[]` (replaces full ordered membership) |
+| PUT | `/api/rotations/[id]/members` | `SetMembersBody` | `RotationMember[]` (replaces full ordered membership; on a scheduled rotation it also adds a membership version that applies from the next period) |
 
 On a `turn` rotation, `PUT` locks the rotation row and moves `nextPosition` so
 the engineer who was next up keeps the turn (or the nearest later member does).

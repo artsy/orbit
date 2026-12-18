@@ -54,3 +54,18 @@ export async function recordMembershipVersion(
     update: { indexOffset, entries },
   })
 }
+
+/** Records a version for every scheduled rotation the engineer belongs to. */
+export async function recordMembershipVersionsForEngineer(
+  client: PrismaClient | Prisma.TransactionClient,
+  engineerId: string,
+  now: Date
+) {
+  const memberships = await client.rotationMember.findMany({
+    where: { engineerId, rotation: { kind: "scheduled" } },
+    include: { rotation: true },
+  })
+  for (const { rotation } of memberships) {
+    await recordMembershipVersion(client, rotation, now)
+  }
+}

@@ -11,6 +11,7 @@ import {
 import { carryNextPosition } from "rotations/logic"
 import { serializeMember } from "utils/api/serialize"
 import { recordEvent } from "utils/api/events"
+import { recordMembershipVersion } from "utils/api/membership"
 import { RotationMember, SetMembersBody } from "rotations/types"
 
 export default async function handler(
@@ -89,6 +90,8 @@ export default async function handler(
             data: { nextPosition },
           })
         }
+
+        await recordMembershipVersion(tx, rotation, new Date())
 
         await recordEvent(tx, {
           action: "membership.updated",

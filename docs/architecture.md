@@ -49,6 +49,8 @@ Relay/Metaphysics layer.
   is a snapshot with no foreign key to `Engineer`, so history survives an engineer
   being deleted. A rotation's first version applies from its `anchorDate`; later
   versions apply from the end of the period in progress when the list changed.
+  `PUT /api/rotations/[id]/members` and an engineer's `active` flag changing each
+  write a version (`recordMembershipVersion` in `src/utils/api/membership.ts`).
   `RotationMember` stays the editable current list.
 - An `Override` replaces the base engineer for an inclusive `[startDate, endDate]`
   range. A swap is two overrides sharing a `swapGroupId`.

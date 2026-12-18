@@ -18,14 +18,21 @@ jest.mock("utils/auth", () => ({
   getSessionUser: jest.fn(),
 }))
 
+jest.mock("utils/api/membership", () => ({
+  recordMembershipVersionsForEngineer: jest.fn(),
+}))
+
 import { prisma } from "lib/db"
 import { getSessionUser } from "utils/auth"
+import { recordMembershipVersionsForEngineer } from "utils/api/membership"
 import handler from "../[id].page"
 
 const mockGetSessionUser = getSessionUser as jest.Mock
 const mockFindUnique = prisma.engineer.findUnique as jest.Mock
 const mockUpdate = prisma.engineer.update as jest.Mock
 const mockRecordEvent = prisma.event.create as jest.Mock
+const mockTransaction = prisma.$transaction as jest.Mock
+const mockRecordVersions = recordMembershipVersionsForEngineer as jest.Mock
 
 const TEAM_USER = {
   name: "Ada Lovelace",
@@ -45,6 +52,7 @@ const ENGINEER = {
 
 beforeEach(() => {
   jest.clearAllMocks()
+  mockTransaction.mockImplementation((callback) => callback(prisma))
 })
 
 describe("/api/engineers/[id]", () => {
@@ -126,5 +134,40 @@ describe("/api/engineers/[id]", () => {
         actorEmail: "ada@artsy.net",
       }),
     })
+  })
+
+  it("records membership versions when an engineer is deactivated", async () => {
+    mockGetSessionUser.mockResolvedValue(TEAM_USER)
+    mockFindUnique.mockResolvedValue(ENGINEER)
+    mockUpdate.mockResolvedValue({ ...ENGINEER, active: false })
+
+    const { req, res } = createMocks<NextApiRequest, NextApiResponse>({
+      method: "PATCH",
+      query: { id: "eng-1" },
+      body: { active: false },
+    })
+    await handler(req, res)
+
+    expect(mockRecordVersions).toHaveBeenCalledWith(
+      prisma,
+      "eng-1",
+      expect.any(Date)
+    )
+  })
+
+  it("leaves membership versions alone when active does not change", async () => {
+    mockGetSessionUser.mockResolvedValue(TEAM_USER)
+    mockFindUnique.mockResolvedValue(ENGINEER)
+    mockUpdate.mockResolvedValue({ ...ENGINEER, name: "New Name" })
+
+    const { req, res } = createMocks<NextApiRequest, NextApiResponse>({
+      method: "PATCH",
+      query: { id: "eng-1" },
+      body: { name: "New Name", active: true },
+    })
+    await handler(req, res)
+
+    expect(res._getStatusCode()).toBe(200)
+    expect(mockRecordVersions).not.toHaveBeenCalled()
   })
 })

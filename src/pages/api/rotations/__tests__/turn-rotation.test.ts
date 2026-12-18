@@ -24,8 +24,13 @@ jest.mock("utils/auth", () => ({
   getSessionUser: jest.fn(),
 }))
 
+jest.mock("utils/api/membership", () => ({
+  recordMembershipVersion: jest.fn(),
+}))
+
 import { prisma } from "lib/db"
 import { getSessionUser } from "utils/auth"
+import { recordMembershipVersion } from "utils/api/membership"
 import rotationsHandler from "../index.page"
 import rotationHandler from "../[id]/index.page"
 import swapsHandler from "../[id]/swaps.page"
@@ -38,6 +43,7 @@ const mockRotationCreate = prisma.rotation.create as jest.Mock
 const mockRotationUpdate = prisma.rotation.update as jest.Mock
 const mockOverrideCreate = prisma.override.create as jest.Mock
 const mockTransaction = prisma.$transaction as jest.Mock
+const mockRecordMembershipVersion = recordMembershipVersion as jest.Mock
 
 const mockQueryRaw = jest.fn()
 const mockTxRotationFindUnique = jest.fn()
@@ -302,5 +308,20 @@ describe("PUT /api/rotations/[id]/members", () => {
     expect(mockQueryRaw).not.toHaveBeenCalled()
     expect(mockTxRotationUpdate).not.toHaveBeenCalled()
     expect(mockTxMemberCreateMany).toHaveBeenCalled()
+  })
+
+  it("records a membership version after replacing the members", async () => {
+    mockRotationFindUnique.mockResolvedValue(SCHEDULED)
+
+    await call(membersHandler, "PUT", { engineerIds: ["eng-a", "eng-b"] })
+
+    expect(mockRecordMembershipVersion).toHaveBeenCalledWith(
+      tx,
+      SCHEDULED,
+      expect.any(Date)
+    )
+    expect(mockTxMemberCreateMany.mock.invocationCallOrder[0]).toBeLessThan(
+      mockRecordMembershipVersion.mock.invocationCallOrder[0]
+    )
   })
 })
